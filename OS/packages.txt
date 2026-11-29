@@ -73,6 +73,7 @@ network-manager
 wpasupplicant
 nftables
 ca-certificates
+netbase
 
 # OnLiPos Client が使うライブラリ（.deb の依存関係でも入る）
 libgtk-3-0t64

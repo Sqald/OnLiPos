@@ -67,12 +67,20 @@ echo "== 1. live"
 run live 8 14 30 60 120 -- -cdrom "$iso"
 
 echo "== 2. install"
-xorriso -osirrox on -indev "$iso" -extract /live/vmlinuz "$work/vmlinuz" -extract /live/initrd.img "$work/initrd.img" 2>/dev/null
+# 本番と同じく USB の shim → GRUB から起動する（TPM の PCR 7 を本番と同じにするため）。
+# 起動メニューだけを「確認なしでインストール」に差し替えた ISO を作る
+xorriso -osirrox on -indev "$iso" -extract /boot/grub/grub.cfg "$work/grub.orig.cfg" >/dev/null 2>&1
+sed -e 's/^set timeout=10/set timeout=1/' \
+    -e 's#onliposos.mode=install#onliposos.mode=install onliposos.autoinstall=/dev/vda console=ttyS0 systemd.journald.forward_to_console=1#' \
+    -e 's/^set default=0/set default=install/' \
+    "$work/grub.orig.cfg" >"$work/grub.cfg"
+grep -q autoinstall "$work/grub.cfg" || { echo "起動メニューを書き換えられませんでした" >&2; exit 1; }
+xorriso -indev "$iso" -outdev "$work/install.iso" -boot_image any replay \
+  -map "$work/grub.cfg" /boot/grub/grub.cfg >/dev/null 2>&1
 rm -f "$work/mon.sock"
 start_tpm
 qemu-system-x86_64 "${common[@]}" -monitor unix:"$work/mon.sock",server,nowait -serial file:"$out/install-serial.log" \
-  -cdrom "$iso" -kernel "$work/vmlinuz" -initrd "$work/initrd.img" \
-  -append "boot=live console=ttyS0 loglevel=4 systemd.journald.forward_to_console=1 onliposos.mode=install onliposos.autoinstall=/dev/vda" &
+  -cdrom "$work/install.iso" &
 pid=$!
 for i in $(seq 1 120); do  # 最大20分
   sleep 10
@@ -90,5 +98,15 @@ fi
 
 echo "== 3. disk"
 run disk 6 12 20 45 90 150 --
+
+# TPM でディスクが開き、Client（明るい画面）まで進んだか
+python3 - "$out/disk-150s.png" <<'PY'
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGB").resize((160, 100))
+light = sum(1 for p in im.getdata() if min(p) > 220) / (160 * 100)
+print(f"light pixels: {light:.0%}")
+sys.exit(0 if light > 0.3 else "ディスクから起動して Client が表示されませんでした（disk-150s.png を確認）")
+PY
 
 ls -la "$out"
