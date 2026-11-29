@@ -1,0 +1,62 @@
+<%# ダッシュボード: EMSPFMC（企業総合管理システム）との連携 %>
+<%= page_header "EMSPFMC 連携", lead: "企業総合管理システム EMSPFMC と、従業員と勤怠をつなぎます。使う連携だけを選べます。" %>
+<% result = @integration.last_result.to_h %>
+<% if @integration.persisted? %>
+  <section class="card">
+    <h2 class="card-title">状態 <%= @integration.enabled ? badge("連携中") : badge("停止中", false) %></h2>
+    <% if @integration.last_error.present? %>
+      <p role="alert"><%= badge("エラー", :danger) %> <%= datetime(@integration.last_error_at) %> <%= @integration.last_error %></p>
+    <% end %>
+    <%= data_table([ "連携", "使う", "最後の同期", "結果" ], [
+          [ "従業員の取り込み", @integration.sync_employees ? badge("使う") : badge("使わない", false), datetime(@integration.last_employee_sync_at),
+            (r = result["employees"]) ? safe_join([ "追加#{r['created'].to_i}・更新#{r['updated'].to_i}・停止#{r['disabled'].to_i}・取り込めない#{r['skipped'].to_i}",
+                                                     *Array(r["errors"]).map { |m| tag.div(m, class: "text-sm-muted") } ]) : "-" ],
+          [ "勤怠の送信", @integration.sync_attendance ? badge("使う") : badge("使わない", false), datetime(@integration.last_attendance_sync_at),
+            (r = result["attendance"]) ? safe_join([ "送信#{r['sent'].to_i}・送信済み#{r['duplicates'].to_i}・送れない#{r['failed'].to_i}",
+                                                      *Array(r["errors"]).map { |m| tag.div(m, class: "text-sm-muted") } ]) : "-" ]
+        ]) %>
+    <% if @checks %>
+      <h3>接続の確認</h3>
+      <%= data_table([ "API キーのスコープ", "用途", "結果" ], @checks.map { |scope, (ok, message)| [ tag.code(scope), EmspfmcIntegration::REQUIRED_SCOPES[scope], safe_join([ badge(ok ? "OK" : "NG", ok ? true : :danger), " ", message ]) ] }) %>
+    <% end %>
+    <div class="row-actions" style="margin-top: 1rem">
+      <%= button_to "接続を確認", check_dashboard_emspfmc_integration_path, method: :post, class: "btn btn-sm btn-secondary" %>
+      <% if @integration.enabled %><%= button_to "今すぐ同期", sync_dashboard_emspfmc_integration_path, method: :post, class: "btn btn-sm btn-primary" %><% end %>
+    </div>
+  </section>
+<% end %>
+
+<div class="dashboard-content form-narrow">
+  <%= form_errors(@integration) %>
+  <%= form_with model: @integration, url: dashboard_emspfmc_integration_path, method: :patch, scope: :emspfmc_integration, class: "dashboard-form" do |f| %>
+    <fieldset class="form-section">
+      <legend>接続</legend>
+      <div class="field"><label><%= f.check_box :enabled %> EMSPFMC と連携する</label><p class="field-hint">外すと、取り込み・送信をすべて止めます（設定は残ります）。</p></div>
+      <div class="field"><%= f.label :base_url, "EMSPFMC のポータルの URL" %><%= f.url_field :base_url, placeholder: "https://portal.example.com", maxlength: 500 %></div>
+      <div class="field">
+        <%= f.label :api_key, "API キー" %>
+        <%= f.password_field :api_key, value: "", placeholder: @integration.api_key_ciphertext.present? ? "設定済み（変更するときだけ入力）" : "emk_...", autocomplete: "off" %>
+        <p class="field-hint">EMSPFMC の「外部連携」→「API キー」で発行します。スコープは <code>people:read</code>（従業員の取り込み）と <code>attendance:manage</code>（勤怠の送信）を付けてください。</p>
+      </div>
+    </fieldset>
+
+    <fieldset class="form-section">
+      <legend>従業員</legend>
+      <div class="field"><label><%= f.check_box :sync_employees %> EMSPFMC の従業員を取り込む</label>
+        <p class="field-hint">1時間ごとに、名前と在籍状況を EMSPFMC に合わせます。休職・退職した人は利用停止になり、レジで操作できなくなります。</p></div>
+      <div class="field"><label><%= f.check_box :create_employees %> まだ登録されていない人を追加する</label>
+        <p class="field-hint">従業員番号には EMSPFMC の社員番号（なければユーザー名）を使います。PIN・働く店舗・できる操作は「従業員」で設定してください。外すと、すでに登録済みの人（社員番号＝従業員番号、またはユーザー名が同じ人）だけを更新します。</p></div>
+      <div class="field"><%= f.label :org_unit_ids_text, "取り込む部署（任意）" %><%= f.text_area :org_unit_ids_text, rows: 3, placeholder: "部署ID（UUID）を1行に1つ" %>
+        <p class="field-hint">空欄ならすべての人が対象です。店舗の部署だけを取り込むときは、EMSPFMC の部署IDを入力してください。</p></div>
+    </fieldset>
+
+    <fieldset class="form-section">
+      <legend>勤怠</legend>
+      <div class="field"><label><%= f.check_box :sync_attendance %> レジでの打刻を EMSPFMC の勤怠へ送る</label>
+        <p class="field-hint">出勤・休憩・退勤を、打刻したときに送ります（送れなかったものは10分ごとに送り直します）。EMSPFMC のユーザー名が分かる従業員（取り込んだ人、または「従業員」で設定した人）だけが対象です。送信後に管理画面で直した時刻は EMSPFMC へは反映されないため、EMSPFMC の修正申請で直してください。</p></div>
+      <div class="field"><%= f.label :attendance_source, "取り込み元の名前" %><%= f.text_field :attendance_source, maxlength: 16 %>
+        <p class="field-hint">EMSPFMC で打刻の出どころとして記録されます（英小文字・数字・-・_）。</p></div>
+    </fieldset>
+    <div class="actions"><%= f.submit "保存する" %></div>
+  <% end %>
+</div>

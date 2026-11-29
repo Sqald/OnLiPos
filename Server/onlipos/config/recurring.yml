@@ -22,3 +22,6 @@ production:
   scheduled_product_changes:
     class: ScheduledProductChangesJob
     schedule: every day at 00:01 Asia/Tokyo
+  emspfmc_sync:
+    class: EmspfmcSyncJob
+    schedule: every 10 minutes

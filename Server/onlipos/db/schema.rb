@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_24_000013) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -93,8 +93,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_000013) do
     t.datetime "clock_out_at"
     t.integer "break_minutes", default: 0, null: false
     t.datetime "break_started_at"
+    t.jsonb "breaks", default: [], null: false
     t.string "corrected_by_name"
     t.datetime "created_at", null: false
+    t.jsonb "emspfmc_sent", default: [], null: false
     t.datetime "updated_at", null: false
     t.index ["employee_id"], name: "index_attendances_on_employee_id"
     t.index ["employee_id"], name: "index_attendances_open_per_employee", unique: true, where: "(clock_out_at IS NULL)"
@@ -233,6 +235,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_000013) do
   create_table "employees", force: :cascade do |t|
     t.string "code", null: false
     t.datetime "created_at", null: false
+    t.datetime "disabled_at"
+    t.string "disabled_reason"
+    t.string "emspfmc_person_id"
+    t.string "emspfmc_username"
     t.integer "failed_attempts", default: 0, null: false
     t.boolean "is_all_stores", default: false, null: false
     t.datetime "locked_at"
@@ -241,6 +247,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_000013) do
     t.datetime "updated_at", null: false
     t.bigint "user_id", null: false
     t.index ["user_id", "code"], name: "index_employees_on_user_id_and_code", unique: true
+    t.index ["user_id", "emspfmc_person_id"], name: "index_employees_on_user_id_and_emspfmc_person_id", unique: true, where: "(emspfmc_person_id IS NOT NULL)"
     t.index ["user_id"], name: "index_employees_on_user_id"
   end
 
@@ -249,6 +256,26 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_000013) do
     t.bigint "store_id", null: false
     t.index ["employee_id", "store_id"], name: "index_employees_stores_on_employee_id_and_store_id"
     t.index ["store_id", "employee_id"], name: "index_employees_stores_on_store_id_and_employee_id"
+  end
+
+  create_table "emspfmc_integrations", force: :cascade do |t|
+    t.text "api_key_ciphertext"
+    t.string "attendance_source", default: "onlipos", null: false
+    t.string "base_url"
+    t.boolean "create_employees", default: true, null: false
+    t.datetime "created_at", null: false
+    t.boolean "enabled", default: false, null: false
+    t.datetime "last_attendance_sync_at"
+    t.datetime "last_employee_sync_at"
+    t.string "last_error"
+    t.datetime "last_error_at"
+    t.jsonb "last_result", default: {}, null: false
+    t.string "org_unit_ids", default: [], null: false, array: true
+    t.boolean "sync_attendance", default: true, null: false
+    t.boolean "sync_employees", default: true, null: false
+    t.datetime "updated_at", null: false
+    t.bigint "user_id", null: false
+    t.index ["user_id"], name: "index_emspfmc_integrations_on_user_id", unique: true
   end
 
   create_table "hold_orders", force: :cascade do |t|
@@ -1047,6 +1074,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_000013) do
   add_foreign_key "customers", "users", on_delete: :cascade
   add_foreign_key "employee_permissions", "employees"
   add_foreign_key "employees", "users"
+  add_foreign_key "emspfmc_integrations", "users", on_delete: :cascade
   add_foreign_key "hold_orders", "stores"
   add_foreign_key "journal_anchors", "pos_tokens", on_delete: :cascade
   add_foreign_key "journal_entries", "employees"

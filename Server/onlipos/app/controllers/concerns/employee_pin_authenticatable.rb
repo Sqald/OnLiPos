@@ -7,8 +7,8 @@ module EmployeePinAuthenticatable
     employee = @current_pos.store.user.employees.find_by(code: params[:code].to_s)
     pin = params[:pin].to_s
 
-    # 従業員が存在しない、またはPINが空の場合は即座に失敗させる
-    return pin_error(not_found_message, :unauthorized) if employee.nil? || pin.blank?
+    # 従業員が存在しない・利用停止中、またはPINが空の場合は即座に失敗させる
+    return pin_error(not_found_message, :unauthorized) if employee.nil? || employee.disabled? || pin.blank?
 
     if employee.access_locked?
       return pin_error(I18n.t("api.v1.pos_devices.top_user_login.locked", default: "アカウントがロックされています"), :forbidden)

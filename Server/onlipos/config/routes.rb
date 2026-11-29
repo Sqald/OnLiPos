@@ -120,6 +120,10 @@ Rails.application.routes.draw do
     resource :accounting_export, only: [ :show ]
     resources :api_keys, only: [ :index, :create, :destroy ]
     resources :webhooks, except: [ :show ]
+    resource :emspfmc_integration, only: [ :show, :update ], path: "emspfmc" do
+      post :check
+      post :sync
+    end
     # 契約・メンバー・操作履歴
     resource :account_settings, only: [ :show, :update ]
     resources :members, only: [ :index, :new, :create, :update, :destroy ] do

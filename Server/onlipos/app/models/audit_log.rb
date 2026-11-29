@@ -16,7 +16,8 @@ class AuditLog < ApplicationRecord
     "EmployeePermission" => "従業員の権限", "Store" => "店舗", "PosToken" => "POS端末", "Provisioning" => "端末設定", "User" => "アカウント",
     "StoreStock" => "在庫", "Sale" => "会計",
     "OptionGroup" => "オプション", "Customer" => "会員", "Coupon" => "クーポン", "Promotion" => "自動値引き", "Supplier" => "仕入先",
-    "PurchaseOrder" => "発注", "Stocktake" => "棚卸", "ApiKey" => "APIキー", "Webhook" => "Webhook"
+    "PurchaseOrder" => "発注", "Stocktake" => "棚卸", "ApiKey" => "APIキー", "Webhook" => "Webhook",
+    "EmspfmcIntegration" => "EMSPFMC 連携"
   }.freeze
 
   def action_label = ACTION_LABELS.fetch(action, action)

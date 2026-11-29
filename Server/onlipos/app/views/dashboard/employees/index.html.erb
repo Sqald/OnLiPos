@@ -4,7 +4,7 @@
 <% end %>
 <%= data_table([ "番号", "名前", "働く店舗", "PIN", "できる操作", "操作" ], @employees.map { |e|
       keys = e.permission_keys
-      [ tag.span(e.code), e.name, e.is_all_stores? ? badge("全店舗") : (e.stores.map(&:name).join("、").truncate(30).presence || badge("店舗未設定", :warning)),
+      [ tag.span(e.code), safe_join([ e.name, (badge("停止中", false) if e.disabled?), (badge("EMSPFMC") if e.linked_to_emspfmc?) ].compact, " "), e.is_all_stores? ? badge("全店舗") : (e.stores.map(&:name).join("、").truncate(30).presence || badge("店舗未設定", :warning)),
         e.pin_digest.present? ? badge("設定済み") : badge("未設定", :warning),
         keys.size == Employee::PERMISSION_CATALOG.size ? "すべて" : (keys.any? ? safe_join([ Employee::PERMISSION_CATALOG.values_at(*keys.first(3)).compact.join("、"), ("ほか#{keys.size - 3}件" if keys.size > 3) ].compact, " ") : "会計のみ"),
         can_write? ? row_actions(
