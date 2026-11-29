@@ -1,0 +1,19 @@
+#!/bin/sh
+# 画面の割り当てを決めてから OnLiPos Client を起動し、終了したら起動し直す。
+# - レジの画面: 内蔵の画面（eDP / LVDS / DSI）、なければ最初に見つかった画面。タッチ操作もこの画面に合わせる
+# - 客用表示: 2つ目の画面（Client の設定「客用表示」で使う）
+outputs=$(swaymsg -t get_outputs -r | jq -r '[.[] | select(.active)] | sort_by(if (.name | test("^(eDP|LVDS|DSI)")) then 0 else 1 end) | .[].name')
+main=$(printf '%s\n' "$outputs" | sed -n 1p)
+second=$(printf '%s\n' "$outputs" | sed -n 2p)
+if [ -n "$main" ]; then
+  swaymsg "workspace 1 output $main" >/dev/null
+  swaymsg "input type:touch map_to_output $main" >/dev/null
+  swaymsg "input type:tablet_tool map_to_output $main" >/dev/null
+fi
+[ -n "$second" ] && swaymsg "workspace 2 output $second" >/dev/null
+swaymsg "workspace 1" >/dev/null
+
+while true; do
+  /usr/bin/onlipos
+  sleep 1
+done

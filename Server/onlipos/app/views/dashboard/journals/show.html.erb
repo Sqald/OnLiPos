@@ -3,6 +3,13 @@
 <%= detail_table([ [ "連番", @entry.sequence_number ], [ "日時", datetime(@entry.printed_at) ], [ "店舗 / 端末", "#{@entry.store.name} / #{@entry.pos_token.name}" ], [ "種類", type_label(@entry.entry_type) ],
       [ "レシート番号", @entry.receipt_number ], [ "担当者", @entry.employee&.name ],
       [ "改ざんの確認", @entry.sequence_number.nil? ? "対象外（旧形式）" : (@entry.entry_hash == @entry.compute_entry_hash ? badge("正常") : badge("不一致", :danger)) ] ]) %>
+<% if (receipt = ReceiptDocument.for_entry(@entry)) %>
+  <div class="card">
+    <h2>レシートの内容</h2>
+    <% if receipt["reconstructed"] %><p class="muted">印字内容の記録がない以前の会計のため、残っているデータから組み立てています。お預かり・お釣りは表示できません。</p><% end %>
+    <pre><%= ReceiptLayout.text(receipt) %></pre>
+  </div>
+<% end %>
 <%= help_note("記録の内容（システム用のデータ）") do %>
   <p>ハッシュ: <code><%= @entry.entry_hash %></code><br>直前のハッシュ: <code><%= @entry.previous_hash %></code></p>
   <pre><%= JSON.pretty_generate(@entry.payload) %></pre>

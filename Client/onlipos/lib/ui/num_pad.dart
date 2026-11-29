@@ -4,6 +4,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:onlipos/ui/app_theme.dart';
+import 'package:onlipos/ui/key_field.dart';
 
 class NumPad extends StatelessWidget {
   const NumPad({
@@ -23,32 +24,30 @@ class NumPad extends StatelessWidget {
   final bool showDoubleZero;
   final VoidCallback? onChanged;
 
-  // 選択中の文字があれば置き換える（最初に入っている金額を打ち直せるように）
   void _type(String text) {
-    final selection = controller.selection;
-    final selected =
-        selection.isValid &&
-        !selection.isCollapsed &&
-        controller.text.isNotEmpty;
-    var next = selected ? text : controller.text + text;
-    if (next.length > maxLength) return;
-    if (showDoubleZero) next = next.replaceFirst(RegExp(r'^0+(?=\d)'), '');
-    _set(next);
+    if (KeyInput.type(
+      controller,
+      text,
+      maxLength: maxLength,
+      number: showDoubleZero,
+    )) {
+      _done();
+    }
   }
 
-  void _set(String text) {
-    controller.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
-    HapticFeedback.selectionClick();
-    onChanged?.call();
+  void _clear() {
+    KeyInput.set(controller, '');
+    _done();
   }
 
   void _backspace() {
-    final text = controller.text;
-    if (text.isEmpty) return;
-    _set(text.substring(0, text.length - 1));
+    KeyInput.backspace(controller);
+    _done();
+  }
+
+  void _done() {
+    HapticFeedback.selectionClick();
+    onChanged?.call();
   }
 
   @override
@@ -91,38 +90,41 @@ class NumPad extends StatelessWidget {
       ),
     );
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final row in const [
-          ['7', '8', '9'],
-          ['4', '5', '6'],
-          ['1', '2', '3'],
-        ])
-          Row(children: [for (final n in row) key(n)]),
-        Row(
-          children: [
-            showDoubleZero
-                ? key('00')
-                : key(
-                    '全部消す',
-                    onTap: () => _set(''),
-                    color: const Color(0xFFEEF1F6),
-                    child: const Text('クリア', style: TextStyle(fontSize: 16)),
-                  ),
-            key('0'),
-            key(
-              '1文字消す',
-              onTap: _backspace,
-              color: const Color(0xFFEEF1F6),
-              child: const Icon(
-                Icons.backspace_outlined,
-                semanticLabel: '1文字消す',
+    // 押しても、入力欄の選択が外れないようにする（Windows では入力欄の外を押すと外れる）
+    return TextFieldTapRegion(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final row in const [
+            ['7', '8', '9'],
+            ['4', '5', '6'],
+            ['1', '2', '3'],
+          ])
+            Row(children: [for (final n in row) key(n)]),
+          Row(
+            children: [
+              showDoubleZero
+                  ? key('00')
+                  : key(
+                      '全部消す',
+                      onTap: _clear,
+                      color: const Color(0xFFEEF1F6),
+                      child: const Text('クリア', style: TextStyle(fontSize: 16)),
+                    ),
+              key('0'),
+              key(
+                '1文字消す',
+                onTap: _backspace,
+                color: const Color(0xFFEEF1F6),
+                child: const Icon(
+                  Icons.backspace_outlined,
+                  semanticLabel: '1文字消す',
+                ),
               ),
-            ),
-          ],
-        ),
-      ],
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

@@ -3,13 +3,14 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
+import 'package:onlipos/ui/key_field.dart';
 import 'package:onlipos/ui/num_pad.dart';
 import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/app_header.dart';
 
 import 'cash_log_api.dart';
-import '../sale/escpos/lan_recipt_api.dart';
+
+import 'package:onlipos/receipt/receipt_printer.dart';
 
 /// レジ入出金の種別（サーバーの CashMovement.kind と対応）
 enum CashMovementKind {
@@ -159,11 +160,11 @@ class _CashMovementViewState extends State<CashMovementView> {
           ],
         ),
         const SizedBox(height: 16),
-        TextField(
+        KeyField(
           controller: _amountController,
-          keyboardType: TextInputType.none,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           autofocus: true,
+          number: true,
+          maxLength: 8,
           textAlign: TextAlign.right,
           decoration: InputDecoration(
             labelText: _kind.isInbound ? '入れる金額' : '出す金額',

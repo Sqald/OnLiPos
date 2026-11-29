@@ -77,6 +77,10 @@ flutter pub get
 flutter run
 ```
 
+## OnLiPosOS（レジ専用 Linux）
+
+電源を入れると OnLiPos Client だけが全画面で立ち上がる、Debian 13 ベースの OS です。1つの ISO で USB からのお試し起動とインストールができます。作り方・しくみは [OS/README.md](OS/README.md) を参照してください。
+
 ## ライセンス
 
 このソフトウェアは **MIT License** の下で公開されています。

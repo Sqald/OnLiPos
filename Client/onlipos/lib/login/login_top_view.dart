@@ -1,5 +1,6 @@
 /// ログイン後の最初の画面。営業日・従業員コード・PINを入力して業務開始ログインを行い、
-/// 成功したらレジ開設画面(OpenView)へ遷移する。サーバー設定・マスタ同期画面への
+/// 成功したらレジ開設画面(OpenView)へ、すでに開設済みなら営業を再開して
+/// メニューへ遷移する。サーバー設定・マスタ同期画面への
 /// 導線もここに置く。
 library;
 
@@ -10,6 +11,7 @@ import 'package:onlipos/ui/app_session.dart';
 import 'package:onlipos/login/login_api.dart';
 import 'package:onlipos/setup/setup_view.dart';
 import 'package:onlipos/startup/open_view.dart';
+import 'package:onlipos/startup/resume_register.dart';
 import 'package:onlipos/provisioning/provisioning_view.dart';
 
 class LoginTopView extends StatefulWidget {
@@ -66,6 +68,20 @@ class _LoginTopViewState extends State<LoginTopView> {
               ?.map((e) => e.toString())
               .toList() ??
           [];
+
+      // 精算前のレジがあれば、開設せずに営業を再開する
+      if (result['register_session'] != null) {
+        if (!mounted) return;
+        final resumed = await resumeOpenRegister(
+          context,
+          registerSession: result['register_session'],
+          employeeId: _employeeId!,
+          employeeName: _employeeName!,
+          permissions: _permissions,
+        );
+        if (!resumed) _pinController.clear();
+        return;
+      }
 
       // 変数を使って次の処理へ渡す
       _proceedToNextStep();

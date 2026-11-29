@@ -5,15 +5,18 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:onlipos/customer_display/local_customer_display.dart';
 import 'package:onlipos/login/login_top_view.dart';
 import 'package:onlipos/setup/setup_view.dart';
 import 'package:onlipos/ui/app_theme.dart';
+import 'package:onlipos/ui/common.dart';
+import 'package:onlipos/ui/ime_control.dart';
 import 'package:onlipos/ui/status_footer.dart';
 
 import 'dart:io';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:onlipos/storage/secure_store.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
@@ -33,6 +36,15 @@ void main() {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
   }
+
+  // 2つ目の画面の客用表示として起動されたとき
+  final customerDisplay = LocalCustomerDisplay.childArgument;
+  if (customerDisplay != null) {
+    runApp(CustomerDisplayApp(argument: customerDisplay));
+    return;
+  }
+
+  ImeControl.attach();
 
   // 修正ポイント1: main()で待機せず、速攻でrunAppを呼んでWindowsに正常なアプリだと認識させる
   runApp(const MyApp());
@@ -60,12 +72,27 @@ class _MyAppState extends State<MyApp> {
   // 修正ポイント2: アプリのUIが起動した"後"に裏で設定を読み込む
   Future<void> _initializeApp() async {
     // 1. ストレージの読み込み
-    const storage = FlutterSecureStorage();
-    final loginToken = await storage.read(key: 'LoginToken');
+    const storage = SecureStore();
+    String? loginToken;
+    String? storageError;
+    try {
+      loginToken = await storage.read(key: 'LoginToken');
+    } catch (e) {
+      // OnLiPosOS で鍵が読めないときなど。初期設定へ進むと登録が二重になるため止める
+      storageError = e.toString();
+    }
 
     if (mounted) {
       setState(() {
-        if (loginToken == null) {
+        if (storageError != null) {
+          initialView = Scaffold(
+            body: EmptyState(
+              icon: Icons.lock_outline,
+              title: '端末の情報を読めません',
+              message: storageError,
+            ),
+          );
+        } else if (loginToken == null) {
           initialView = const SetupPage(title: '初期設定');
         } else {
           initialView = const LoginTopView();
@@ -92,6 +119,8 @@ class _MyAppState extends State<MyApp> {
         // 修正ポイント3: ゴースト化を防ぐため、一呼吸（300ミリ秒）置いてから全画面化する
         await Future.delayed(const Duration(milliseconds: 300));
         await windowManager.setFullScreen(true);
+        // 2つ目の画面があれば客用表示を出す
+        await LocalCustomerDisplay.startIfEnabled();
       });
     }
 

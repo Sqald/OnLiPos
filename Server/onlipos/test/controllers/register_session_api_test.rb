@@ -84,7 +84,51 @@ class RegisterSessionApiTest < ActionDispatch::IntegrationTest
 
     open_register
     assert_response :unprocessable_entity
-    assert_includes JSON.parse(response.body)["message"], "精算"
+    data = JSON.parse(response.body)
+    assert_includes data["message"], "精算"
+    assert_equal "register_already_open", data["code"]
+    assert_equal 1, data["register_session"]["z_number"]
+    assert_equal 1, RegisterSession.where(pos_token: @pos_token).count
+  end
+
+  test "業務開始ログインは精算前のレジだけを返す（再起動後に営業を再開できる）" do
+    @employee.update!(pin: "1234")
+    login = lambda do |path = "top_user_login", pin: "1234"|
+      post "/api/v1/pos_devices/#{path}", params: { code: "E001", pin: pin, permission: "open_register" },
+                                          headers: @auth, as: :json
+      JSON.parse(response.body)
+    end
+
+    data = login.call
+    assert data["success"]
+    assert_nil data["register_session"]
+
+    # 前日の精算忘れでも、そのときの営業日を返す
+    open_register(date: Date.yesterday)
+    data = login.call
+    assert_equal 1, data["register_session"]["z_number"]
+    assert_equal Date.yesterday.to_s, data["register_session"]["business_date"]
+
+    # 認証に失敗したとき・操作ごとの担当者認証では返さない
+    assert_not login.call(pin: "9999").key?("register_session")
+    assert_response :unauthorized
+    assert_not login.call("verify_employee").key?("register_session")
+
+    close_register
+    assert_response :ok
+    assert_nil login.call["register_session"]
+  end
+
+  test "ほかの端末の精算前のレジは返さない" do
+    open_register
+    @employee.update!(pin: "1234")
+    other = @store.pos_tokens.create!(name: "POS2", ascii_name: "pos2", password: "PosPass1!", password_confirmation: "PosPass1!")
+    other.regenerate_token
+
+    post "/api/v1/pos_devices/top_user_login", params: { code: "E001", pin: "1234" },
+                                               headers: { "Authorization" => "Bearer #{other.token}" }, as: :json
+    assert_response :ok
+    assert_nil JSON.parse(response.body)["register_session"]
   end
 
   test "売上と返品がセッション・営業日に紐付く" do

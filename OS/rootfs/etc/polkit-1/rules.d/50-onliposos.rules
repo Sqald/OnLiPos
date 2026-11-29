@@ -1,0 +1,13 @@
+// OnLiPosOS: Client（pos ユーザー）に許す OS の操作。電源・再起動・ネットワーク（Wi-Fi）の設定だけ
+polkit.addRule(function (action, subject) {
+  if (subject.user !== "pos") return polkit.Result.NOT_HANDLED;
+  var allowed = [
+    "org.freedesktop.login1.power-off",
+    "org.freedesktop.login1.power-off-multiple-sessions",
+    "org.freedesktop.login1.reboot",
+    "org.freedesktop.login1.reboot-multiple-sessions",
+  ];
+  if (allowed.indexOf(action.id) >= 0) return polkit.Result.YES;
+  if (action.id.indexOf("org.freedesktop.NetworkManager.") === 0) return polkit.Result.YES;
+  return polkit.Result.NOT_HANDLED;
+});

@@ -8,6 +8,7 @@ import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/login/operator_sign_in_panel.dart';
 import 'package:onlipos/journal/journal_api.dart';
+import 'package:onlipos/journal/journal_types.dart';
 import 'package:onlipos/journal/journal_detail_view.dart';
 
 class JournalListView extends StatefulWidget {
@@ -32,14 +33,9 @@ class _JournalListViewState extends State<JournalListView> {
   String? _error;
   List<Map<String, dynamic>> _entries = [];
 
-  static const _types = [
-    (null, '全種別'),
-    ('sale', '売上'),
-    ('refund', '返品'),
-    ('register_open', 'レジ開設'),
-    ('cash_check', 'レジ金の点検'),
-    ('cash_pickup', '途中回収'),
-    ('register_close', 'レジ精算'),
+  static final _types = <(String?, String)>[
+    (null, 'すべて'),
+    for (final e in JournalTypes.labels.entries) (e.key, e.value),
   ];
 
   @override
@@ -204,7 +200,7 @@ class _JournalListViewState extends State<JournalListView> {
           child: ListTile(
             leading: _TypeIcon(e['entry_type'] as String? ?? ''),
             title: Text(
-              '${_fmtTime(e['printed_at'] as String? ?? '')}　${_entryTypeLabel(e['entry_type'] as String? ?? '')}',
+              '${_fmtTime(e['printed_at'] as String? ?? '')}　${JournalTypes.label(e['entry_type'])}',
             ),
             subtitle: Text(
               [
@@ -247,15 +243,7 @@ class _TypeIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (icon, color) = switch (type) {
-      'sale' => (Icons.receipt, const Color(0xFF2D89EF)),
-      'refund' => (Icons.replay, Colors.pink),
-      'register_open' => (Icons.lock_open, Colors.green),
-      'cash_check' => (Icons.account_balance_wallet, Colors.orange),
-      'cash_pickup' => (Icons.move_to_inbox, const Color(0xFFE65100)),
-      'register_close' => (Icons.lock, Colors.red),
-      _ => (Icons.article, Colors.grey),
-    };
+    final (icon, color) = JournalTypes.icon(type);
     return CircleAvatar(
       backgroundColor: color.withValues(alpha: 0.15),
       child: Icon(icon, color: color, size: 20),
@@ -264,17 +252,6 @@ class _TypeIcon extends StatelessWidget {
 }
 
 // ── ユーティリティ ─────────────────────────────────────────────────────────────
-
-// ジャーナル種別コードを日本語ラベルに変換する
-String _entryTypeLabel(String type) => switch (type) {
-  'sale' => '売上',
-  'refund' => '返品',
-  'register_open' => 'レジ開設',
-  'cash_check' => 'レジ金の点検',
-  'cash_pickup' => '途中回収',
-  'register_close' => 'レジ精算',
-  _ => type,
-};
 
 // ISO8601文字列を"HH:mm"形式のローカル時刻表示に変換する
 String _fmtTime(String iso) {

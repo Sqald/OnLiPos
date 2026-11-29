@@ -7,13 +7,14 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:onlipos/storage/secure_store.dart';
 import 'package:http/http.dart' as http;
 import 'package:onlipos/api/pos_api_client.dart';
+import 'package:onlipos/receipt/receipt_document.dart';
 import 'package:onlipos/sale/offline_sale_repository.dart';
 
 class SentToApi {
-  static const _storage = FlutterSecureStorage();
+  static const _storage = SecureStore();
   final OfflineSaleRepository _offlineRepo = OfflineSaleRepository();
 
   /// 通信できるときだけ使える決済手段（ポイント・掛売）
@@ -64,7 +65,14 @@ class SentToApi {
     required List<Map<String, dynamic>> payments,
     String? customerGender,
     String? customerAgeGroup,
+    int? tenderedAmount,
+    String? receiptNote,
+
+    /// 通信できないときに印字する、この端末で作ったレシート
+    ReceiptDocument Function(String receiptNumber, DateTime issuedAt)?
+    localReceipt,
   }) async {
+    final soldAt = DateTime.now();
     final Map<String, dynamic> requestBody = {
       'client_request_id': requestId ?? newRequestId(),
       'sale': {
@@ -74,7 +82,7 @@ class SentToApi {
         'payment_method': payments.isNotEmpty ? payments.first['method'] : 0,
         'receipt_number': receiptNumber,
         // 販売時刻。オフライン後送でも実際の会計時刻がサーバーに記録される
-        'sold_at': DateTime.now().toIso8601String(),
+        'sold_at': ReceiptDocuments.isoWithOffset(soldAt),
         // 客層キー（性別・年代）。未選択の場合は送信しない
         'customer_gender': ?customerGender,
         'customer_age_group': ?customerAgeGroup,
@@ -86,7 +94,15 @@ class SentToApi {
       'employee_id': employeeId,
       'details': details,
       'payments': payments,
+      'tendered_amount': ?tenderedAmount,
+      if (receiptNote != null && receiptNote.isNotEmpty)
+        'receipt_note': receiptNote,
+      // オフライン会計で先に使った番号を、サーバーが別の会計に払い出さないようにする
+      'local_next_receipt_sequence': await _localNextSequence(),
     };
+
+    Future<Map<String, dynamic>> saveOffline() =>
+        _saveOffline(requestBody, soldAt, localReceipt);
 
     try {
       final response = await _post('/api/v1/sales', requestBody);
@@ -103,26 +119,26 @@ class SentToApi {
       // サーバー側の一時的な障害（502 等）は通信断と同じ扱いにする。
       // 実は登録済みだった場合も、後送時に冪等キーで照合される
       if (const {502, 503, 504}.contains(response.statusCode)) {
-        return await _saveOffline(requestBody);
+        return await saveOffline();
       }
       throw SaleRejectedException.fromResponse(response);
     } on SocketException {
-      return await _saveOffline(requestBody);
+      return await saveOffline();
     } on TimeoutException {
-      return await _saveOffline(requestBody);
+      return await saveOffline();
     } on http.ClientException {
-      return await _saveOffline(requestBody);
+      return await saveOffline();
     }
   }
+
+  static Future<int> _localNextSequence() async =>
+      int.tryParse(await _storage.read(key: 'NextReceiptSequence') ?? '') ?? 1;
 
   // 次回オフライン採番の基準を保存する。未送信の会計で採番済みの番号より前には戻さない
   static Future<void> _storeNextSequence(Object? value) async {
     final next = int.tryParse(value?.toString() ?? '');
     if (next == null) return;
-    final current =
-        int.tryParse(await _storage.read(key: 'NextReceiptSequence') ?? '') ??
-        1;
-    if (next > current) {
+    if (next > await _localNextSequence()) {
       await _storage.write(key: 'NextReceiptSequence', value: next.toString());
     }
   }
@@ -151,6 +167,9 @@ class SentToApi {
   // ローカル採番したレシート番号を付与してオフラインキューに保存する
   Future<Map<String, dynamic>> _saveOffline(
     Map<String, dynamic> requestBody,
+    DateTime soldAt,
+    ReceiptDocument Function(String receiptNumber, DateTime issuedAt)?
+    localReceipt,
   ) async {
     // 残高・利用回数をサーバーで確認する必要があるものは、通信できないときは受け付けない
     final usesPoints = (requestBody['payments'] as List<dynamic>).any(
@@ -168,9 +187,18 @@ class SentToApi {
     (requestBody['sale'] as Map<String, dynamic>)['receipt_number'] =
         receiptNumber;
 
+    // 端末で印字した内容を会計と一緒に送り、ジャーナルにそのまま残す
+    final receipt = localReceipt?.call(receiptNumber, soldAt);
+    if (receipt != null) requestBody['printed_receipt'] = receipt;
+
     await _offlineRepo.enqueue(receiptNumber, requestBody);
 
-    return {'success': true, 'offline': true, 'receipt_number': receiptNumber};
+    return {
+      'success': true,
+      'offline': true,
+      'receipt_number': receiptNumber,
+      'receipt': ?receipt,
+    };
   }
 
   // 「ログイン名-店舗名-POS番号-連番」形式でオフライン用レシート番号を生成する
@@ -180,9 +208,7 @@ class SentToApi {
         await _storage.read(key: 'ReceiptUserLoginName') ?? 'unknown';
     final storeAsciiName =
         await _storage.read(key: 'ReceiptStoreAsciiName') ?? 'unknown';
-    final seq =
-        int.tryParse(await _storage.read(key: 'NextReceiptSequence') ?? '1') ??
-        1;
+    final seq = await _localNextSequence();
 
     await _storage.write(
       key: 'NextReceiptSequence',

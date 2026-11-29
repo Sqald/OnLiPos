@@ -3,7 +3,7 @@ library;
 
 import 'dart:convert';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:onlipos/storage/secure_store.dart';
 import 'package:onlipos/product/database_service.dart';
 import 'package:onlipos/product/scheduled_change.dart';
 import 'package:onlipos/sale/cart_pricing.dart';
@@ -14,7 +14,7 @@ class CatalogService {
   CatalogService._();
   static final instance = CatalogService._();
 
-  static const _storage = FlutterSecureStorage();
+  static const _storage = SecureStore();
   List<ScheduledChange>? _changes;
   List<Promotion>? _promotions;
   Map<String, dynamic>? _settings;

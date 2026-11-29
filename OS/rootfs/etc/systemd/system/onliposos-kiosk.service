@@ -1,0 +1,32 @@
+# OnLiPosOS: 電源を入れたら、ログイン画面を出さずに OnLiPos Client を全画面で立ち上げる。
+# 画面管理（sway）を、管理者権限のない pos ユーザーで tty1 に直接起動する。
+[Unit]
+Description=OnLiPosOS kiosk (OnLiPos Client)
+After=systemd-user-sessions.service plymouth-start.service onliposos-firstboot.service network-pre.target
+Wants=onliposos-firstboot.service
+Conflicts=getty@tty1.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=pos
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+# 端末の情報を暗号化する鍵（TPM に封印）。初回起動で作る。お試し起動では無い
+ImportCredential=onlipos-store-key
+# 起動ロゴを残したまま画面を引き継ぐ
+ExecStartPre=+-/usr/bin/plymouth quit --retain-splash
+ExecStart=/usr/lib/onliposos/session
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target

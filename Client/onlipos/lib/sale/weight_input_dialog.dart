@@ -1,8 +1,8 @@
 // 量り売り商品の重量(g)入力ダイアログ
 import 'package:material_ui/material_ui.dart';
+import 'package:onlipos/ui/key_field.dart';
 import 'package:onlipos/ui/num_pad.dart';
 import 'package:onlipos/ui/common.dart';
-import 'package:flutter/services.dart';
 import 'package:onlipos/product/product.dart';
 
 /// 量り売り（計量）商品の重量(g)を入力するダイアログ。
@@ -56,12 +56,12 @@ class _WeightInputDialogState extends State<WeightInputDialog> {
             children: [
               Text('100gあたり ${yen(widget.product.price)}'),
               const SizedBox(height: 16),
-              TextField(
+              KeyField(
                 controller: _controller,
                 focusNode: _fieldFocus,
-                keyboardType: TextInputType.none,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 autofocus: true,
+                number: true,
+                maxLength: 6,
                 textAlign: TextAlign.right,
                 decoration: const InputDecoration(
                   labelText: '重さ',
@@ -76,6 +76,7 @@ class _WeightInputDialogState extends State<WeightInputDialog> {
               NumPad(
                 controller: _controller,
                 maxLength: 6,
+                showDoubleZero: true,
                 keyHeight: 52,
                 onChanged: () => setState(() {}),
               ),

@@ -3,8 +3,10 @@
 /// 商品ごとに返品数量を指定してサーバーへ登録・返品レシートを印字する。
 library;
 
+import 'package:onlipos/storage/secure_store.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/ui/common.dart';
+import 'package:onlipos/ui/key_field.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/sale/cart_panel.dart';
@@ -12,7 +14,9 @@ import 'package:onlipos/login/employee_auth_dialog.dart';
 import 'package:onlipos/api/pos_api_client.dart';
 import 'package:onlipos/refund/refund_api.dart';
 import 'package:onlipos/refund/qr_scan_receipt_view.dart';
-import 'package:onlipos/sale/escpos/lan_recipt_api.dart';
+import 'package:onlipos/receipt/receipt_document.dart';
+import 'package:onlipos/receipt/receipt_layout.dart';
+import 'package:onlipos/receipt/receipt_printer.dart';
 
 class ReturnRefundView extends StatefulWidget {
   final String operatorName;
@@ -191,62 +195,35 @@ class _ReturnRefundViewState extends State<ReturnRefundView> {
       });
     }
     if (result['success'] == true) {
-      final totalRefund = result['total_refund_amount'] is int
-          ? result['total_refund_amount'] as int
-          : _totalRefundAmount;
-      final refundReceiptNumber =
-          result['refund_receipt_number']?.toString() ?? '';
-
-      // 返品レシート用の明細（返品した行だけ）
-      final refundDetailsForReceipt = <Map<String, dynamic>>[];
-      if (_saleData != null && _saleData!['details'] != null) {
-        for (final d in _saleData!['details'] as List<dynamic>) {
-          final m = d as Map;
-          final id = m['id'] as int?;
-          final qty = id != null ? (_returnQuantities[id] ?? 0) : 0;
-          if (qty <= 0) continue;
-          final amount = _refundAmount(m, qty);
-          refundDetailsForReceipt.add({
-            'product_code': m['product_code'] ?? '',
-            'product_name': m['product_name'] ?? '',
-            'quantity': qty,
-            'unit_price': amount ~/ qty,
-            'subtotal': amount,
-          });
-        }
-      }
-
       // サーバーが決めた返金の決済手段別内訳（元の会計の支払いに応じる）
-      bool hadCash = false;
-      final paymentSummary = <Map<String, dynamic>>[];
-      for (final p in (result['payments'] as List<dynamic>?) ?? []) {
-        final m = p as Map;
-        final methodCode = _normalizePaymentCode(m['method']);
-        final amount = _parseInt(m['amount'], fallback: 0);
-        paymentSummary.add({
-          'method': _paymentLabel(methodCode),
-          'amount': amount,
-        });
-        if (methodCode == 0) hadCash = true;
-      }
-
-      try {
-        await ReceiptPrinter.printRefundReceipt(
-          refundReceiptNumber: refundReceiptNumber,
-          totalRefundAmount: totalRefund,
-          details: refundDetailsForReceipt,
-          paymentMethods: paymentSummary,
-          openDrawer: hadCash,
-        );
-      } catch (e) {
-        debugPrint('返品レシート印刷エラー: $e');
-      }
+      final payments = [
+        for (final p in (result['payments'] as List<dynamic>?) ?? [])
+          (
+            method: ((p as Map)['method'] as num?)?.toInt() ?? -1,
+            amount: (p['amount'] as num?)?.toInt() ?? 0,
+          ),
+      ];
+      final hadCash = payments.any((p) => p.method == 0);
+      final receipt =
+          result['receipt'] as ReceiptDocument? ??
+          await _localReceipt(result, payments);
+      final printed = await ReceiptPrinter.printReceipt(
+        receipt,
+        drawer: hadCash,
+      );
 
       if (!mounted) return;
+      final summary = payments
+          .map(
+            (p) => '${ReceiptLayout.paymentLabel(p.method)} ${yen(p.amount)}',
+          )
+          .join('、');
+      final failed = printed == PrintResult.failed;
       showMessage(
         context,
-        '返品・返金を登録しました。返金: ${paymentSummary.map((p) => '${p['method']} ${yen(p['amount'] as num?)}').join('、')}',
-        MessageType.success,
+        '返品・返金を登録しました。返金: $summary'
+        '${failed ? '\n返品レシートは印字できませんでした。「ジャーナル」から印字できます' : ''}',
+        failed ? MessageType.warning : MessageType.success,
       );
 
       // サーバーが返品数量分だけ在庫・売上を調整するため、
@@ -265,56 +242,35 @@ class _ReturnRefundViewState extends State<ReturnRefundView> {
     }
   }
 
-  // 様々な型で来る値をintへ変換する(変換できなければfallbackを返す)
-  int _parseInt(Object? value, {int fallback = 0}) {
-    if (value == null) return fallback;
-    if (value is int) return value;
-    if (value is num) return value.toInt();
-    final s = value.toString();
-    return int.tryParse(s) ?? fallback;
-  }
-
-  // 支払方法を数値コード(0:現金/1:カード/2:バーコード決済)に正規化する
-  int _normalizePaymentCode(Object? value) {
-    // まず数値として解釈
-    final intCode = _parseInt(value, fallback: -1);
-    if (intCode >= 0) return intCode;
-
-    final s = value?.toString().toLowerCase() ?? '';
-    switch (s) {
-      case 'cash':
-        return 0;
-      case 'card':
-        return 1;
-      case 'barcode':
-      case 'barcode_payment':
-        return 2;
-      default:
-        return -1;
-    }
-  }
-
-  // 支払方法コードを日本語ラベルに変換する
-  String _paymentLabel(int methodCode) {
-    switch (methodCode) {
-      case 0:
-        return '現金';
-      case 1:
-        return 'カード';
-      case 2:
-        return 'バーコード決済';
-      case 3:
-        return '電子マネー';
-      case 4:
-        return 'ポイント';
-      case 5:
-        return '商品券';
-      case 6:
-        return '掛売';
-      default:
-        return 'その他';
-    }
-  }
+  // 記録を返さない以前のサーバーでは、画面の内容から返品レシートを作る
+  Future<ReceiptDocument> _localReceipt(
+    Map<String, dynamic> result,
+    List<({int method, int amount})> payments,
+  ) async => ReceiptDocuments.localRefund(
+    storeName: await ReceiptPrinter.storeName(),
+    receiptNumber: result['refund_receipt_number']?.toString() ?? '',
+    invoiceNumber:
+        await const SecureStore().read(key: 'InvoiceRegistrationNumber') ?? '',
+    sale: _saleData!['sale'] as Map<String, dynamic>? ?? const {},
+    lines: [
+      for (final d in (_saleData!['details'] as List<dynamic>).cast<Map>())
+        if ((_returnQuantities[d['id']] ?? 0) > 0)
+          {
+            'code': d['product_code']?.toString() ?? '',
+            'name': d['product_name']?.toString() ?? '',
+            'quantity': _returnQuantities[d['id']],
+            'unit_price':
+                _refundAmount(d, _returnQuantities[d['id']]!) ~/
+                _returnQuantities[d['id']]!,
+            'subtotal': _refundAmount(d, _returnQuantities[d['id']]!),
+            'tax_rate': 0,
+            'weight_grams': null,
+          },
+    ],
+    totalAmount:
+        (result['total_refund_amount'] as num?)?.toInt() ?? _totalRefundAmount,
+    payments: payments,
+  );
 
   // 手順の見出し（番号・題名・終わったかどうか）
   Widget _step(int number, String title, bool done, Widget child) => Padding(
@@ -404,11 +360,14 @@ class _ReturnRefundViewState extends State<ReturnRefundView> {
               children: [
                 SizedBox(
                   width: 360,
-                  child: TextField(
+                  child: KeyField(
                     controller: _receiptNumberController,
+                    digitsOnly: false,
+                    allowKeyboard: true,
+                    maxLength: 120,
                     decoration: const InputDecoration(
                       labelText: 'レシート番号',
-                      hintText: '例: shop-store-1-00000001',
+                      hintText: 'レシートのQRを読み取れます',
                     ),
                     onSubmitted: (_) => _twoAuthenticated ? _loadSale() : null,
                   ),

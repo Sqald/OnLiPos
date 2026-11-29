@@ -22,13 +22,21 @@ void showMessage(
   String text, [
   MessageType type = MessageType.info,
 ]) {
+  showMessageOn(ScaffoldMessenger.of(context), text, type);
+}
+
+/// 画面を離れたあとに知らせる場合（先に ScaffoldMessenger を控えておく）
+void showMessageOn(
+  ScaffoldMessengerState messenger,
+  String text, [
+  MessageType type = MessageType.info,
+]) {
   final (color, icon) = switch (type) {
     MessageType.success => (AppColors.success, Icons.check_circle),
     MessageType.warning => (AppColors.warning, Icons.warning_amber),
     MessageType.error => (AppColors.danger, Icons.error_outline),
     MessageType.info => (AppColors.ink, Icons.info_outline),
   };
-  final messenger = ScaffoldMessenger.of(context);
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(

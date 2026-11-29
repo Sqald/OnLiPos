@@ -5,12 +5,13 @@ library;
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:onlipos/storage/secure_store.dart';
 import 'package:onlipos/api/pos_api_client.dart';
 
 class SetupApi {
-  /// POS端末をサーバーへログインさせ、成功時は認証トークン・店舗情報を保存する
-  Future<bool> posLogin({
+  /// POS端末をサーバーへログインさせ、成功時は認証トークン・店舗情報を保存して null を返す。
+  /// 受け付けられなかったときは、その理由を返す
+  Future<String?> posLogin({
     required String url,
     required String userLogin,
     required String storeName,
@@ -44,7 +45,7 @@ class SetupApi {
     }
 
     if (body['success'] == true) {
-      const storage = FlutterSecureStorage();
+      const storage = SecureStore();
       await storage.write(key: 'LoginToken', value: body['token']);
       await storage.write(key: 'AccessUrl', value: baseUrl);
       if (body['pos_id'] != null) {
@@ -80,9 +81,9 @@ class SetupApi {
         key: 'TaxRoundingMethod',
         value: body['tax_rounding_method']?.toString() ?? 'round_down',
       );
-      return true;
-    } else {
-      return false;
+      return null;
     }
+    final message = body['message']?.toString() ?? '';
+    return message.isEmpty ? '端末を登録できませんでした' : message;
   }
 }

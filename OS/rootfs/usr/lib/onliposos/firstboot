@@ -1,0 +1,10 @@
+#!/bin/sh
+# 端末認証トークンなどを暗号化する鍵（32バイト）を作り、TPM（なければこの端末の鍵）に封印して保存する。
+# 鍵は Client の起動時だけ systemd が取り出し、メモリ上（$CREDENTIALS_DIRECTORY）に置く。
+set -eu
+umask 077
+mkdir -p /etc/credstore.encrypted
+tmp=/etc/credstore.encrypted/.onlipos-store-key.tmp
+head -c 32 /dev/urandom | base64 | systemd-creds encrypt --name=onlipos-store-key --with-key=auto - "$tmp"
+mv "$tmp" /etc/credstore.encrypted/onlipos-store-key
+install -d -o pos -g pos -m 0700 /var/lib/onliposos/client

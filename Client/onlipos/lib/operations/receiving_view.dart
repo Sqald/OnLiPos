@@ -1,9 +1,10 @@
 // 発注に対する入荷の登録（在庫操作の権限を持つ担当者）
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/ui/common.dart';
+import 'package:onlipos/ui/key_field.dart';
+import 'package:onlipos/ui/pad_field.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
-import 'package:flutter/services.dart';
 import 'package:onlipos/operations/common.dart';
 import 'package:onlipos/sale/sale_extras_api.dart';
 
@@ -84,6 +85,7 @@ class _ReceiveViewState extends State<_ReceiveView> {
         _quantities[item['id'] as int] = TextEditingController(
           text: item['remaining'].toString(),
         );
+        KeyInput.selectAll(_quantities[item['id'] as int]!);
       }
     });
   }
@@ -127,16 +129,11 @@ class _ReceiveViewState extends State<_ReceiveView> {
                   ),
                   trailing: SizedBox(
                     width: 120,
-                    child: TextField(
-                      controller: _quantities[item['id'] as int],
-                      keyboardType: TextInputType.number,
-                      textAlign: TextAlign.right,
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                      ),
-                      decoration: const InputDecoration(suffixText: '個'),
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    child: PadField(
+                      controller: _quantities[item['id'] as int]!,
+                      title: '${item['product_name']} の届いた数',
+                      suffix: '個',
+                      maxLength: 6,
                     ),
                   ),
                 ),

@@ -11,7 +11,8 @@ import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/cash/denomination_form.dart';
 
 import 'cash_log_api.dart';
-import '../sale/escpos/lan_recipt_api.dart';
+
+import 'package:onlipos/receipt/receipt_printer.dart';
 
 class CashCheckView extends StatefulWidget {
   final int employeeId;
@@ -154,7 +155,14 @@ class _CashCheckViewState extends State<CashCheckView> {
         employeeId: widget.employeeId,
       );
       if (report['success'] == true) {
-        await ReceiptPrinter.printRegisterReport(report);
+        final printed = await ReceiptPrinter.printRegisterReport(report);
+        if (printed == PrintResult.failed && mounted) {
+          showMessage(
+            context,
+            '点検は登録しましたが、レポートを印字できませんでした。${printed.problem}',
+            MessageType.error,
+          );
+        }
       }
     } else {
       final message = result['message']?.toString() ?? 'エラーが発生しました';

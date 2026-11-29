@@ -1,4 +1,5 @@
 /// 全画面共通のフッター。店舗・営業日・担当者・通信の状態・未送信の会計・時刻を常に表示する。
+/// OnLiPosOS のお試し起動（Live）では「お試し中」も出す。
 library;
 
 import 'dart:async';
@@ -6,6 +7,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/api/pos_api_client.dart';
 import 'package:onlipos/operations/failed_sales_view.dart';
+import 'package:onlipos/os/onliposos.dart';
 import 'package:onlipos/ui/app_session.dart';
 import 'package:onlipos/ui/app_theme.dart';
 
@@ -110,6 +112,12 @@ class _StatusFooterState extends State<StatusFooter> {
                           ),
                         ),
                       ),
+                      if (OnLiPosOS.isLive)
+                        _chip(
+                          Icons.usb,
+                          'お試し中（再起動で消えます）',
+                          const Color(0xFFFFD479),
+                        ),
                       if (_session.failedCount > 0)
                         _chip(
                           Icons.error,

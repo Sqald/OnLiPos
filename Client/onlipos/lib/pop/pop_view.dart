@@ -5,6 +5,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/sale/cart_panel.dart';
 import 'package:onlipos/ui/common.dart';
+import 'package:onlipos/ui/key_field.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
 import 'package:printing/printing.dart';
@@ -159,15 +160,18 @@ class _PopViewState extends State<PopView> {
             Row(
               children: [
                 Expanded(
-                  child: TextField(
+                  child: KeyField(
                     controller: _janCtrl,
+                    autofocus: true,
+                    digitsOnly: false,
+                    allowKeyboard: true,
+                    maxLength: 40,
                     decoration: const InputDecoration(
                       labelText: '商品コード（バーコード）',
                       prefixIcon: Icon(Icons.qr_code),
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
-                    keyboardType: TextInputType.number,
                     onSubmitted: (_) => _searchByJan(),
                   ),
                 ),

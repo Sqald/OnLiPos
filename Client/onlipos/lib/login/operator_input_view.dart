@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/ui/credential_pad.dart';
 import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/app_header.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:onlipos/storage/secure_store.dart';
 import 'package:onlipos/login/login_api.dart';
 import 'package:onlipos/sale/sale_scan_view.dart';
 import 'package:onlipos/sale/sale_list_view.dart';
@@ -47,7 +47,7 @@ class _OperatorInputViewState extends State<OperatorInputView> {
       final operator = await LoginApi.validateOperator(operatorCode);
 
       if (mounted) {
-        const storage = FlutterSecureStorage();
+        const storage = SecureStore();
         final storeMode = await storage.read(key: 'StoreMode') ?? 'standard';
 
         if (!mounted) return;

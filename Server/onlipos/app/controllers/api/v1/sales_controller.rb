@@ -167,6 +167,8 @@ class Api::V1::SalesController < Api::V1::BaseController
     # 適用日を迎えた価格・税率の変更を反映してから計算する
     ScheduledProductChange.apply_due!(@current_pos.store.user)
 
+    reserve_local_receipt_sequence
+
     # BaseControllerのauthenticate_pos_tokenでセットされた @current_pos を使用
     payments = payment_params_array
 
@@ -180,6 +182,8 @@ class Api::V1::SalesController < Api::V1::BaseController
 
     @sale.offline = offline_sale?
     @review_reasons = []
+    @receipt_lines = []
+    @receipt_discounts = []
     assign_accounting_context
 
     ActiveRecord::Base.transaction do
@@ -204,7 +208,11 @@ class Api::V1::SalesController < Api::V1::BaseController
           review_reasons: @review_reasons.uniq
         )
 
-        JournalEntry.create_from_sale!(@sale, @sale.saledetails, payments)
+        receipt = ReceiptDocument.sale(@sale, lines: @receipt_lines, discounts: @receipt_discounts,
+                                       tendered: params[:tendered_amount], note: params[:receipt_note],
+                                       receipt_url: digital_receipt_url(@sale))
+        receipt = ReceiptDocument.accept_printed(params[:printed_receipt], @sale) || receipt if @sale.offline?
+        JournalEntry.create_from_sale!(@sale, @sale.saledetails, payments, receipt: receipt)
 
         render json: {
           success: true,
@@ -213,7 +221,8 @@ class Api::V1::SalesController < Api::V1::BaseController
           next_receipt_sequence: next_sequence,
           receipt_url: digital_receipt_url(@sale),
           points_earned: @sale.points_earned,
-          points_balance: @sale.customer&.reload&.points
+          points_balance: @sale.customer&.reload&.points,
+          receipt: receipt
         }, status: :created
         publish_sale_created
       else
@@ -397,8 +406,23 @@ class Api::V1::SalesController < Api::V1::BaseController
       duplicate: true,
       sale_id: sale.id,
       receipt_number: sale.receipt_number,
-      next_receipt_sequence: @current_pos.reload.next_receipt_sequence
+      next_receipt_sequence: @current_pos.reload.next_receipt_sequence,
+      receipt: JournalEntry.sale.where(pos_token_id: sale.pos_token_id).find_by(receipt_number: sale.receipt_number)&.payload&.dig("receipt")
     }, status: :ok
+  end
+
+  # 端末がオフライン会計で先に使った番号（未送信のものを含む）を、オンライン会計に払い出さないようにする。
+  # 払い出すと、あとから届くオフライン会計が番号の重複で登録できなくなる
+  def reserve_local_receipt_sequence
+    local_next = params[:local_next_receipt_sequence].to_i
+    return if local_next <= @current_pos.next_receipt_sequence
+
+    @current_pos.with_lock do
+      current = @current_pos.next_receipt_sequence
+      if local_next.between?(current + 1, current + MAX_OFFLINE_SEQUENCE_AHEAD)
+        @current_pos.update_columns(next_receipt_sequence: local_next)
+      end
+    end
   end
 
   # create アクション用のストロングパラメータ
@@ -666,6 +690,11 @@ class Api::V1::SalesController < Api::V1::BaseController
       options: options,
       cost_price: product.cost_price
     )
+    @receipt_lines << ReceiptDocument.line(
+      code: product.code, name: ReceiptDocument.line_name(sale_detail.product_name, options.map { |o| o["name"] }, eat_in),
+      quantity: quantity, unit_price: unit_price, subtotal: subtotal, tax_rate: tax_rate,
+      original_unit_price: original_unit_price, discount_reason: sale_detail.discount_reason, weight_grams: weight_grams
+    )
     @promotion_lines << PromotionLine.new(detail: sale_detail, product: product, quantity: quantity, unit_price: unit_price,
                                           eligible: price_kind == :regular && weight_grams.nil?)
     deduct_stock(@sale.store, product, quantity, operator_employee)
@@ -722,8 +751,10 @@ class Api::V1::SalesController < Api::V1::BaseController
 
       @review_reasons << message
       allocate_discount(@sale.saledetails.to_a, claimed, "まとめ買い割引")
+      @receipt_discounts << { "name" => "まとめ買い割引", "amount" => claimed }
     else
       discounts.each do |d|
+        @receipt_discounts << { "name" => d.promotion.name, "amount" => d.amount }
         allocate_discount(d.lines.map(&:detail), d.amount, d.promotion.name)
         d.lines.each { |line| line.detail.update!(promotion_name: d.promotion.name) }
       end
@@ -751,6 +782,7 @@ class Api::V1::SalesController < Api::V1::BaseController
       @review_reasons << "#{e.message}（#{coupon.name}）"
     end
     allocate_discount(details, discount, coupon.name)
+    @receipt_discounts << { "name" => coupon.name, "amount" => discount } if discount.positive?
     @sale.update_columns(coupon_id: coupon.id, order_discount_type: Sale.order_discount_types[coupon.discount_type],
                          order_discount_value: coupon.discount_value, order_discount_total: discount, order_discount_reason: coupon.name)
   end
@@ -839,6 +871,7 @@ class Api::V1::SalesController < Api::V1::BaseController
 
     reason = sale_params[:order_discount_reason].presence
     allocate_discount(details, discount_total, reason)
+    @receipt_discounts << { "name" => reason || "小計割引", "amount" => discount_total }
 
     @sale.update_columns(
       order_discount_type: Sale.order_discount_types[type],
@@ -922,6 +955,10 @@ class Api::V1::SalesController < Api::V1::BaseController
     allocated = weights.map { |w| bundle_total * w / weight_sum }
     allocated[-1] += bundle_total - allocated.sum
 
+    @receipt_lines << ReceiptDocument.line(
+      code: bundle.code, name: bundle.name, quantity: bundle_qty, unit_price: bundle_total / bundle_qty, subtotal: bundle_total,
+      tax_rate: price_policy.tax_rates(items.first.product).first
+    )
     items.each_with_index do |item, idx|
       product = item.product
       item_qty = item.quantity * bundle_qty

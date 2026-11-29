@@ -121,7 +121,8 @@ class JournalEntry < ApplicationRecord
   end
 
   # Sale 作成と同一トランザクション内で呼ぶ
-  def self.create_from_sale!(sale, saledetails, payments)
+  # receipt は印字内容の記録（ReceiptDocument）
+  def self.create_from_sale!(sale, saledetails, payments, receipt: nil)
     create!(
       user:           sale.user,
       store:          sale.store,
@@ -161,8 +162,9 @@ class JournalEntry < ApplicationRecord
         },
         payments: payments.map { |p|
           { method: p[:method], amount: p[:amount], label: p[:label] }
-        }
-      }
+        },
+        receipt: receipt
+      }.compact
     )
   end
 
@@ -190,7 +192,8 @@ class JournalEntry < ApplicationRecord
             unit_price:   d.unit_price,
             subtotal:     d.subtotal
           }
-        }
+        },
+        receipt: ReceiptDocument.refund(refund)
       }
     )
   end

@@ -1,13 +1,18 @@
-/// ジャーナル明細画面。一覧から選択された1件のジャーナル(売上・返品・
-/// レジ操作など)の詳細を表示し、売上/返品については再印字も行う。
+/// ジャーナルの1件を表示する画面。
+/// 売上・返品は、印字したレシートをそのままの形で表示し、同じ内容で再印字できる。
 library;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:onlipos/ui/common.dart';
-import 'package:onlipos/ui/app_theme.dart';
-import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/journal/journal_api.dart';
-import 'package:onlipos/sale/escpos/lan_recipt_api.dart';
+import 'package:onlipos/journal/journal_types.dart';
+import 'package:onlipos/operations/common.dart';
+import 'package:onlipos/receipt/receipt_document.dart';
+import 'package:onlipos/receipt/receipt_layout.dart';
+import 'package:onlipos/receipt/receipt_preview.dart';
+import 'package:onlipos/receipt/receipt_printer.dart';
+import 'package:onlipos/ui/app_header.dart';
+import 'package:onlipos/ui/app_theme.dart';
+import 'package:onlipos/ui/common.dart';
 
 class JournalDetailView extends StatefulWidget {
   final int employeeId;
@@ -27,6 +32,7 @@ class _JournalDetailViewState extends State<JournalDetailView> {
   bool _loading = true;
   String? _error;
   Map<String, dynamic>? _entry;
+  ReceiptDocument? _receipt;
   bool _printing = false;
 
   @override
@@ -35,169 +41,124 @@ class _JournalDetailViewState extends State<JournalDetailView> {
     _load();
   }
 
-  // ジャーナル詳細をサーバーから取得する
   Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     final result = await JournalApi.fetchDetail(
       employeeId: widget.employeeId,
       id: widget.summary['id'] as int,
     );
     if (!mounted) return;
-    if (result['success'] == true) {
-      setState(() {
-        _entry = result['entry'] as Map<String, dynamic>;
-        _loading = false;
-      });
-    } else {
-      setState(() {
-        _error = result['message']?.toString();
-        _loading = false;
-      });
-    }
+    setState(() {
+      _loading = false;
+      if (result['success'] == true) {
+        final entry = result['entry'] as Map<String, dynamic>;
+        _entry = entry;
+        _receipt =
+            entry['receipt'] as ReceiptDocument? ??
+            ReceiptDocuments.fromLegacyEntry(entry);
+      } else {
+        _error = result['message']?.toString() ?? '読み込めませんでした';
+      }
+    });
   }
 
-  // ジャーナル種別(売上/返品)に応じてレシートを再印字する
   Future<void> _reprint() async {
-    final entry = _entry;
-    if (entry == null) return;
-
+    final receipt = _receipt;
+    if (receipt == null || _printing) return;
     setState(() => _printing = true);
-    try {
-      final type = entry['entry_type'] as String? ?? '';
-      final payload = entry['payload'] as Map<String, dynamic>? ?? {};
-
-      if (type == 'sale') {
-        await _reprintSale(payload);
-      } else if (type == 'refund') {
-        await _reprintRefund(payload);
-      }
-
-      if (mounted) {
-        showMessage(context, '再印字しました', MessageType.info);
-      }
-    } catch (e) {
-      if (mounted) {
-        showMessage(context, '印字エラー: $e', MessageType.error);
-      }
-    } finally {
-      if (mounted) setState(() => _printing = false);
-    }
-  }
-
-  // 売上ジャーナルのpayloadから明細・支払方法を復元しレシートを印字する
-  Future<void> _reprintSale(Map<String, dynamic> payload) async {
-    final details = (payload['details'] as List? ?? []).map((d) {
-      final m = d as Map<String, dynamic>;
-      return {
-        'product_name': m['product_name'] ?? '',
-        'quantity': m['quantity'] ?? 1,
-        'unit_price': m['unit_price'] ?? 0,
-        'subtotal': m['subtotal'] ?? 0,
-        'tax_rate': m['tax_rate'] ?? 10,
-      };
-    }).toList();
-
-    final payments = (payload['payments'] as List? ?? []).map((p) {
-      final m = p as Map<String, dynamic>;
-      return {'method': m['method'] ?? 0, 'amount': m['amount'] ?? 0};
-    }).toList();
-
-    final printer = ReceiptPrinter();
-    await printer.printReceipt(
-      receiptNumber: payload['receipt_number']?.toString() ?? '',
-      totalAmount: (payload['total_amount'] as num?)?.toInt() ?? 0,
-      subtotalExTax: (payload['subtotal_ex_tax'] as num?)?.toInt() ?? 0,
-      taxAmount: (payload['tax_amount'] as num?)?.toInt() ?? 0,
-      details: details.cast<Map<String, dynamic>>(),
-      paymentMethods: payments.cast<Map<String, dynamic>>(),
-      change: 0,
-      tenderedCash: 0,
+    final result = await ReceiptPrinter.printReceipt(receipt, reprint: true);
+    if (!mounted) return;
+    setState(() => _printing = false);
+    showMessage(
+      context,
+      result.problem ?? '再印字しました',
+      result.ok ? MessageType.success : MessageType.error,
     );
-  }
-
-  // 返品ジャーナルのpayloadから明細を復元し返品レシートを印字する
-  Future<void> _reprintRefund(Map<String, dynamic> payload) async {
-    final details = (payload['details'] as List? ?? []).map((d) {
-      final m = d as Map<String, dynamic>;
-      return {
-        'product_name': m['product_name'] ?? '',
-        'quantity': m['quantity'] ?? 1,
-        'unit_price': m['unit_price'] ?? 0,
-        'subtotal': m['subtotal'] ?? 0,
-      };
-    }).toList();
-
-    await ReceiptPrinter.printRefundReceipt(
-      refundReceiptNumber: payload['refund_receipt_number']?.toString() ?? '',
-      totalRefundAmount: (payload['total_amount'] as num?)?.toInt() ?? 0,
-      details: details.cast<Map<String, dynamic>>(),
-      paymentMethods: const [],
-      openDrawer: false,
-    );
-  }
-
-  // 再印字ボタンを表示してよい種別(売上・返品)かどうか
-  bool get _canReprint {
-    final t = _entry?['entry_type'] as String?;
-    return t == 'sale' || t == 'refund';
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppHeader(
-        _entryTypeLabel(widget.summary['entry_type'] as String? ?? ''),
+        JournalTypes.label(widget.summary['entry_type']),
         subtitle: 'ジャーナルの詳細',
         actions: [
-          if (_canReprint)
+          if (_receipt != null)
             ElevatedButton.icon(
               onPressed: _printing ? null : _reprint,
-              style: ElevatedButton.styleFrom(minimumSize: const Size(64, 44)),
-              icon: const Icon(Icons.print, size: 20),
+              icon: const Icon(Icons.print),
               label: Text(_printing ? '印刷しています…' : 'もう一度印刷する'),
             ),
         ],
       ),
-      body: _buildBody(),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+          ? EmptyState(
+              icon: Icons.cloud_off,
+              title: '読み込めませんでした',
+              message: _error,
+              action: ElevatedButton(
+                onPressed: _load,
+                child: const Text('もう一度読み込む'),
+              ),
+            )
+          : _buildBody(_entry!),
     );
   }
 
-  // 読み込み状態・エラー・種別ごとの表示内容を組み立てる
-  Widget _buildBody() {
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_error != null) {
-      return EmptyState(
-        icon: Icons.cloud_off,
-        title: '読み込めませんでした',
-        message: _error,
-        action: ElevatedButton(onPressed: _load, child: const Text('もう一度読み込む')),
-      );
-    }
-
-    final entry = _entry!;
-    final payload = entry['payload'] as Map<String, dynamic>? ?? {};
-    final type = entry['entry_type'] as String? ?? '';
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _HeaderCard(entry: entry),
-          const SizedBox(height: 12),
-          if (type == 'sale') _SalePayloadCard(payload: payload),
-          if (type == 'refund') _RefundPayloadCard(payload: payload),
-          if (type == 'cash_pickup') _PickupPayloadCard(payload: payload),
-          if (type == 'register_open' ||
-              type == 'cash_check' ||
-              type == 'register_close')
-            _CashPayloadCard(payload: payload, type: type),
-        ],
+  Widget _buildBody(Map<String, dynamic> entry) {
+    final header = _HeaderCard(entry: entry);
+    final receipt = _receipt;
+    final content = receipt != null
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (receipt['reconstructed'] == true)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 10),
+                  child: SizedBox(
+                    width: 400,
+                    child: Text(
+                      '印字内容の記録がない以前の会計です。残っているデータから表示しています（お預かり・お釣りなどは表示できません）。',
+                      style: TextStyle(color: AppColors.warning),
+                    ),
+                  ),
+                ),
+              ReceiptPreview(lines: ReceiptLayout.lines(receipt)),
+            ],
+          )
+        : _RecordCard(
+            type: entry['entry_type']?.toString() ?? '',
+            payload: entry['payload'] as Map<String, dynamic>? ?? {},
+          );
+    return LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: box.maxWidth < 900
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  const SizedBox(height: 14),
+                  Center(child: content),
+                ],
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 400, child: header),
+                  const SizedBox(width: 20),
+                  Expanded(child: Center(child: content)),
+                ],
+              ),
       ),
     );
   }
 }
-
-// ── ヘッダカード ──────────────────────────────────────────────────────────────
 
 class _HeaderCard extends StatelessWidget {
   final Map<String, dynamic> entry;
@@ -207,258 +168,31 @@ class _HeaderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _Row('種別', _entryTypeLabel(entry['entry_type'] as String? ?? '')),
-            if (entry['receipt_number'] != null)
-              _Row('レシート番号', entry['receipt_number'].toString()),
-            _Row('日時', _fmtTime(entry['printed_at'] as String? ?? '')),
-            _Row('POS', entry['pos_name']?.toString() ?? ''),
+            LabelValue('種類', JournalTypes.label(entry['entry_type'])),
+            LabelValue('日時', shortTime(entry['printed_at'])),
+            LabelValue('端末', entry['pos_name']?.toString() ?? ''),
             if (entry['employee_name'] != null)
-              _Row('担当者', entry['employee_name'].toString()),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Row extends StatelessWidget {
-  final String label;
-  final String value;
-  const _Row(this.label, this.value);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 110,
-            child: Text(
-              label,
-              style: const TextStyle(color: Colors.grey, fontSize: 15),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(fontWeight: FontWeight.w500),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── 売上 payload ──────────────────────────────────────────────────────────────
-
-class _SalePayloadCard extends StatelessWidget {
-  final Map<String, dynamic> payload;
-  const _SalePayloadCard({required this.payload});
-
-  @override
-  Widget build(BuildContext context) {
-    final details = (payload['details'] as List? ?? [])
-        .cast<Map<String, dynamic>>();
-    final payments = (payload['payments'] as List? ?? [])
-        .cast<Map<String, dynamic>>();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          '明細',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-        ),
-        const SizedBox(height: 8),
-        ...details.map((d) => _DetailRow(d)),
-        const Divider(),
-        _AmountRow('税抜小計', (payload['subtotal_ex_tax'] as num?)?.toInt() ?? 0),
-        _AmountRow('消費税', (payload['tax_amount'] as num?)?.toInt() ?? 0),
-        if ((payload['total_discount'] as num?)?.toInt() != 0)
-          _AmountRow(
-            '値引合計',
-            -((payload['total_discount'] as num?)?.toInt() ?? 0),
-            color: AppColors.warning,
-          ),
-        _AmountRow(
-          '合計',
-          (payload['total_amount'] as num?)?.toInt() ?? 0,
-          bold: true,
-          large: true,
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          '支払方法',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-        ),
-        const SizedBox(height: 4),
-        ...payments.map((p) => _PaymentRow(p)),
-      ],
-    );
-  }
-}
-
-class _DetailRow extends StatelessWidget {
-  final Map<String, dynamic> d;
-  const _DetailRow(this.d);
-
-  @override
-  Widget build(BuildContext context) {
-    final name = d['product_name']?.toString() ?? '';
-    final qty = (d['quantity'] as num?)?.toInt() ?? 0;
-    final price = (d['unit_price'] as num?)?.toInt() ?? 0;
-    final sub = (d['subtotal'] as num?)?.toInt() ?? 0;
-    final disc = (d['discount_amount'] as num?)?.toInt() ?? 0;
-    final reason = d['discount_reason']?.toString();
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(child: Text(name)),
-              Text(
-                '$qty個 × ${yen(price)} = ${yen(sub)}',
-                style: const TextStyle(fontSize: 15),
+              LabelValue('担当', entry['employee_name'].toString()),
+            if (entry['receipt_number'] != null) ...[
+              const SizedBox(height: 6),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'レシート番号',
+                  style: TextStyle(color: AppColors.secondary),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: SelectableText(
+                  entry['receipt_number'].toString(),
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
               ),
             ],
-          ),
-          if (disc > 0)
-            Padding(
-              padding: const EdgeInsets.only(left: 8),
-              child: Text(
-                '値引: ${yen(-disc)}${reason != null ? "（$reason）" : ""}',
-                style: const TextStyle(fontSize: 14, color: AppColors.warning),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PaymentRow extends StatelessWidget {
-  final Map<String, dynamic> p;
-  const _PaymentRow(this.p);
-
-  static const _methodNames = {
-    0: '現金',
-    1: 'カード',
-    2: 'バーコード決済',
-    3: '電子マネー',
-    4: 'ポイント',
-    5: '商品券',
-    6: '掛売',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final method = (p['method'] as num?)?.toInt() ?? 0;
-    final amount = (p['amount'] as num?)?.toInt() ?? 0;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: [
-          Text(_methodNames[method] ?? '不明'),
-          const Spacer(),
-          Text(
-            yen(amount),
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── 返品 payload ──────────────────────────────────────────────────────────────
-
-class _RefundPayloadCard extends StatelessWidget {
-  final Map<String, dynamic> payload;
-  const _RefundPayloadCard({required this.payload});
-
-  @override
-  Widget build(BuildContext context) {
-    final details = (payload['details'] as List? ?? [])
-        .cast<Map<String, dynamic>>();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (payload['original_receipt_number'] != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              '元レシート番号: ${payload['original_receipt_number']}',
-              style: const TextStyle(color: Colors.grey, fontSize: 15),
-            ),
-          ),
-        const Text(
-          '返品明細',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-        ),
-        const SizedBox(height: 8),
-        ...details.map((d) {
-          final name = d['product_name']?.toString() ?? '';
-          final qty = (d['quantity'] as num?)?.toInt() ?? 0;
-          final sub = (d['subtotal'] as num?)?.toInt() ?? 0;
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 3),
-            child: Row(
-              children: [
-                Expanded(child: Text(name)),
-                Text('$qty個　${yen(sub)}', style: const TextStyle(fontSize: 15)),
-              ],
-            ),
-          );
-        }),
-        const Divider(),
-        _AmountRow(
-          '返品合計',
-          (payload['total_amount'] as num?)?.toInt() ?? 0,
-          bold: true,
-          large: true,
-          color: AppColors.danger,
-        ),
-      ],
-    );
-  }
-}
-
-// ── 途中回収 payload ──────────────────────────────────────────────────────────
-
-class _PickupPayloadCard extends StatelessWidget {
-  final Map<String, dynamic> payload;
-  const _PickupPayloadCard({required this.payload});
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _AmountRow(
-              '回収金額',
-              (payload['pickup_amount'] as num?)?.toInt() ?? 0,
-              bold: true,
-              large: true,
-              color: AppColors.warning,
-            ),
-            if (payload['pickup_reason'] != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text('理由: ${payload['pickup_reason']}'),
-              ),
           ],
         ),
       ),
@@ -466,125 +200,98 @@ class _PickupPayloadCard extends StatelessWidget {
   }
 }
 
-// ── レジ金 payload ────────────────────────────────────────────────────────────
+/// レシート以外の記録（レジの開設・点検・精算・入出金・取消・領収書）
+class _RecordCard extends StatelessWidget {
+  const _RecordCard({required this.type, required this.payload});
 
-class _CashPayloadCard extends StatelessWidget {
-  final Map<String, dynamic> payload;
   final String type;
-  const _CashPayloadCard({required this.payload, required this.type});
+  final Map<String, dynamic> payload;
+
+  int _int(String key) => (payload[key] as num?)?.toInt() ?? 0;
+
+  bool _has(String key) =>
+      payload[key] != null && payload[key].toString().isNotEmpty;
+
+  Widget _amount(String label, int value, {Color? color}) =>
+      LabelValue(label, yen(value), size: 26, bold: true, color: color);
 
   @override
   Widget build(BuildContext context) {
-    final denoms = payload['denominations'] as Map<String, dynamic>? ?? {};
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _AmountRow(
-              '合計金額',
-              (payload['total_amount'] as num?)?.toInt() ?? 0,
-              bold: true,
-              large: true,
-            ),
-            if (denoms.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              const Text('金種内訳', style: TextStyle(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 4),
-              for (final entry in [
-                ('10000円', 'yen_10000'),
-                ('5000円', 'yen_5000'),
-                ('1000円', 'yen_1000'),
-                ('500円', 'yen_500'),
-                ('100円', 'yen_100'),
-                ('50円', 'yen_50'),
-                ('10円', 'yen_10'),
-                ('5円', 'yen_5'),
-                ('1円', 'yen_1'),
-              ])
-                if ((denoms[entry.$2] as num?)?.toInt() != 0)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Row(
-                      children: [
-                        Text(entry.$1),
-                        const Spacer(),
-                        Text('× ${(denoms[entry.$2] as num?)?.toInt() ?? 0}枚'),
-                      ],
-                    ),
-                  ),
-            ],
-          ],
+    final rows = switch (type) {
+      'cash_pickup' => [
+        _amount('回収金額', _int('pickup_amount')),
+        if (_has('pickup_reason'))
+          LabelValue('理由', payload['pickup_reason'].toString()),
+      ],
+      'cash_movement' => [
+        LabelValue(
+          '種類',
+          JournalTypes.movementKinds[payload['kind']] ??
+              payload['kind']?.toString() ??
+              '',
+        ),
+        _amount(
+          const {'in', 'inbound'}.contains(payload['direction']) ? '入金' : '出金',
+          _int('amount'),
+        ),
+        if (_has('reason')) LabelValue('理由', payload['reason'].toString()),
+      ],
+      'void' => [
+        _amount('取り消した金額', _int('total_amount'), color: AppColors.danger),
+        if (_has('void_reason'))
+          LabelValue('理由', payload['void_reason'].toString()),
+        if (payload['approver_names'] is List)
+          LabelValue('確認した人', (payload['approver_names'] as List).join('、')),
+        const Divider(),
+        for (final d in (payload['details'] as List<dynamic>? ?? []))
+          LabelValue(
+            '${(d as Map)['product_name']}（${d['quantity']}個）',
+            yen(d['subtotal'] as num?),
+          ),
+      ],
+      'receipt_issue' => [
+        _amount('金額', _int('total_amount')),
+        LabelValue(
+          '宛名',
+          _has('addressee') ? '${payload['addressee']} 様' : '（空欄）',
+        ),
+        if (_has('purpose')) LabelValue('但し書き', payload['purpose'].toString()),
+        LabelValue('発行', payload['reissue'] == true ? '再発行' : 'はじめて'),
+      ],
+      _ => _cash(),
+    };
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 460),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(mainAxisSize: MainAxisSize.min, children: rows),
         ),
       ),
     );
   }
-}
 
-// ── 共通ウィジェット ───────────────────────────────────────────────────────────
-
-class _AmountRow extends StatelessWidget {
-  final String label;
-  final int amount;
-  final bool bold;
-  final bool large;
-  final Color? color;
-
-  const _AmountRow(
-    this.label,
-    this.amount, {
-    this.bold = false,
-    this.large = false,
-    this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final style = TextStyle(
-      fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-      fontSize: large ? 22 : 16,
-      color: color,
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        children: [
-          Text(label, style: style),
-          const Spacer(),
-          Text(yen(amount), style: style),
-        ],
-      ),
-    );
-  }
-}
-
-// ── ユーティリティ ────────────────────────────────────────────────────────────
-
-// ジャーナル種別コードを日本語ラベルに変換する
-String _entryTypeLabel(String type) => switch (type) {
-  'sale' => '売上',
-  'refund' => '返品',
-  'register_open' => 'レジ開設',
-  'cash_check' => 'レジ金の点検',
-  'cash_pickup' => '途中回収',
-  'register_close' => 'レジ精算',
-  _ => type,
-};
-
-// ISO8601文字列を"YYYY-MM-DD HH:mm"形式のローカル時刻表示に変換する
-String _fmtTime(String iso) {
-  if (iso.isEmpty) return '';
-  try {
-    final dt = DateTime.parse(iso).toLocal();
-    final y = dt.year;
-    final mo = dt.month.toString().padLeft(2, '0');
-    final d = dt.day.toString().padLeft(2, '0');
-    final h = dt.hour.toString().padLeft(2, '0');
-    final mi = dt.minute.toString().padLeft(2, '0');
-    return '$y-$mo-$d $h:$mi';
-  } catch (_) {
-    return iso;
+  List<Widget> _cash() {
+    final denominations =
+        payload['denominations'] as Map<String, dynamic>? ?? {};
+    final diff = (payload['diff_amount'] as num?)?.toInt();
+    return [
+      _amount('数えた現金', _int('total_amount')),
+      if (type != 'register_open' && payload['expected_amount'] != null)
+        LabelValue('あるはずの金額', yen(_int('expected_amount'))),
+      if (type != 'register_open' && diff != null)
+        LabelValue(
+          '過不足',
+          diff == 0 ? 'ぴったりです' : '${diff > 0 ? '+' : ''}${yen(diff)}',
+          bold: true,
+          color: diff == 0 ? AppColors.success : AppColors.danger,
+        ),
+      if (payload['z_number'] != null)
+        LabelValue('精算No(Z)', '${payload['z_number']}'),
+      const Divider(),
+      for (final unit in const [10000, 5000, 1000, 500, 100, 50, 10, 5, 1])
+        if (((denominations['yen_$unit'] as num?)?.toInt() ?? 0) != 0)
+          LabelValue(yen(unit), '${denominations['yen_$unit']} 枚'),
+    ];
   }
 }

@@ -10,7 +10,7 @@ import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_session.dart';
 import 'package:onlipos/ui/app_header.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:onlipos/storage/secure_store.dart';
 import 'package:onlipos/cash/cash_check_view.dart';
 import 'package:onlipos/cash/cash_close_view.dart';
 import 'package:onlipos/cash/cash_movement_view.dart';
@@ -62,7 +62,7 @@ class _MenuTopViewState extends State<MenuTopView> {
 
   // この端末のPOS役割(ホスト/クライアント/standard)をSecureStorageから読み込む
   Future<void> _loadPosRole() async {
-    const storage = FlutterSecureStorage();
+    const storage = SecureStore();
     final role = await storage.read(key: 'PosRole') ?? 'standard';
     if (mounted) setState(() => _posRole = role);
   }

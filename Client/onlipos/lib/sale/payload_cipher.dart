@@ -5,12 +5,12 @@ library;
 import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:onlipos/storage/secure_store.dart';
 
 class PayloadCipher {
   static const _prefix = 'enc1:';
   static const _keyName = 'OfflinePayloadKey';
-  static const _storage = FlutterSecureStorage();
+  static const _storage = SecureStore();
   static final _algorithm = AesGcm.with256bits();
   static SecretKey? _key;
 

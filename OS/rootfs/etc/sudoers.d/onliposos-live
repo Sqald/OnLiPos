@@ -1,0 +1,2 @@
+# USB 起動のときだけ: インストーラーを管理者権限で動かす（インストール先には残さない）
+pos ALL=(root) NOPASSWD: /usr/sbin/onliposos-install

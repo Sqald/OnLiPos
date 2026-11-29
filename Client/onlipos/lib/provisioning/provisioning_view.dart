@@ -8,7 +8,7 @@ import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_session.dart';
 import 'package:onlipos/setup/setup_view.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:onlipos/storage/secure_store.dart';
 
 import '../product/master_sync_api.dart';
 import '../login/login_top_view.dart';
@@ -47,7 +47,7 @@ class _ProvisioningPageState extends State<ProvisioningPage> {
       });
     }
     try {
-      const storage = FlutterSecureStorage();
+      const storage = SecureStore();
       final String? baseUrl = await storage.read(key: 'AccessUrl');
       final String? authToken = await storage.read(key: 'LoginToken');
 

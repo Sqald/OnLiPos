@@ -6,6 +6,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/ui/common.dart';
+import 'package:onlipos/ui/key_field.dart';
 
 class TerminalResult {
   /// 承認番号・取引番号（返金時の照合に使う）
@@ -80,8 +81,10 @@ class _ManualTerminalDialogState extends State<_ManualTerminalDialog> {
         children: [
           Text('決済端末に ${yen(widget.amount)} を入力し、支払いが完了したことを確認してください。'),
           const SizedBox(height: 12),
-          TextField(
+          KeyField(
             controller: _controller,
+            digitsOnly: false,
+            allowKeyboard: true,
             maxLength: 40,
             decoration: const InputDecoration(
               labelText: '取引番号（なくても可）',

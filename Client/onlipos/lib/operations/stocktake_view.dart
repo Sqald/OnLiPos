@@ -1,9 +1,10 @@
 // 棚卸の数量登録（在庫操作の権限を持つ担当者）
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/ui/common.dart';
+import 'package:onlipos/ui/key_field.dart';
+import 'package:onlipos/ui/pad_field.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
-import 'package:flutter/services.dart';
 import 'package:onlipos/operations/common.dart';
 import 'package:onlipos/sale/sale_extras_api.dart';
 
@@ -60,6 +61,8 @@ class _StocktakeCountViewState extends State<_StocktakeCountView> {
   final _code = TextEditingController();
   final _quantity = TextEditingController();
   final _codeFocus = FocusNode();
+  final _quantityFocus = FocusNode();
+  bool _busy = false;
   final List<String> _history = [];
   bool _add = true;
 
@@ -68,6 +71,7 @@ class _StocktakeCountViewState extends State<_StocktakeCountView> {
     _code.dispose();
     _quantity.dispose();
     _codeFocus.dispose();
+    _quantityFocus.dispose();
     super.dispose();
   }
 
@@ -77,6 +81,9 @@ class _StocktakeCountViewState extends State<_StocktakeCountView> {
       showMessage(context, '商品コードと数を入力してください', MessageType.error);
       return;
     }
+    // 続けて押されても、同じ数を2回足さない
+    if (_busy) return;
+    setState(() => _busy = true);
     final result = await SaleExtrasApi.countStock(
       stocktakeId: widget.stocktakeId,
       employeeId: widget.employeeId,
@@ -85,6 +92,7 @@ class _StocktakeCountViewState extends State<_StocktakeCountView> {
       add: _add,
     );
     if (!mounted) return;
+    setState(() => _busy = false);
     if (result['success'] == true) {
       setState(
         () => _history.insert(
@@ -116,29 +124,31 @@ class _StocktakeCountViewState extends State<_StocktakeCountView> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 SizedBox(
-                  width: 280,
-                  child: TextField(
+                  width: 320,
+                  child: KeyField(
                     controller: _code,
                     focusNode: _codeFocus,
                     autofocus: true,
-                    textInputAction: TextInputAction.next,
+                    digitsOnly: false,
+                    allowKeyboard: true,
+                    maxLength: 40,
                     decoration: const InputDecoration(
                       labelText: '商品コード（バーコード）',
                       prefixIcon: Icon(Icons.qr_code_scanner),
                     ),
+                    // 読み取ったら、数の入力へ進む
+                    onSubmitted: (_) => _quantityFocus.requestFocus(),
                   ),
                 ),
                 SizedBox(
                   width: 150,
-                  child: TextField(
+                  child: PadField(
                     controller: _quantity,
-                    keyboardType: TextInputType.number,
-                    textAlign: TextAlign.right,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(
-                      labelText: '数えた数',
-                      suffixText: '個',
-                    ),
+                    focusNode: _quantityFocus,
+                    title: '数えた数',
+                    suffix: '個',
+                    maxLength: 6,
+                    decoration: const InputDecoration(labelText: '数えた数'),
                     onSubmitted: (_) => _submit(),
                   ),
                 ),
@@ -151,7 +161,7 @@ class _StocktakeCountViewState extends State<_StocktakeCountView> {
                   onSelectionChanged: (v) => setState(() => _add = v.first),
                 ),
                 ElevatedButton.icon(
-                  onPressed: _submit,
+                  onPressed: _busy ? null : _submit,
                   icon: const Icon(Icons.check),
                   label: const Text('登録する'),
                 ),

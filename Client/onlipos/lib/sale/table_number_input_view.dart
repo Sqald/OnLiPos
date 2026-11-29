@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:onlipos/ui/key_field.dart';
 import 'package:onlipos/ui/num_pad.dart';
 import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
-import 'package:flutter/services.dart';
 
 import 'sale_scan_view.dart';
 import 'table_order_api.dart';
@@ -88,12 +88,11 @@ class _TableNumberInputViewState extends State<TableNumberInputView> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(
+          KeyField(
             controller: _controller,
             focusNode: _focusNode,
             autofocus: true,
-            keyboardType: TextInputType.none,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            maxLength: 4,
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 40, fontWeight: FontWeight.bold),
             decoration: const InputDecoration(labelText: '卓'),

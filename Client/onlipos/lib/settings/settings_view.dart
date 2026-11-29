@@ -4,8 +4,12 @@ import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_session.dart';
 import 'package:onlipos/ui/app_header.dart';
+import 'package:onlipos/customer_display/local_customer_display.dart';
 import 'package:onlipos/operations/failed_sales_view.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:onlipos/os/onliposos.dart';
+import 'package:onlipos/sale/customer_display.dart';
+import 'package:onlipos/sale/sale_extras_api.dart';
+import 'package:onlipos/storage/secure_store.dart';
 
 import '../login/login_top_view.dart';
 import '../provisioning/provisioning_view.dart';
@@ -24,13 +28,17 @@ class SettingsView extends StatefulWidget {
 }
 
 class _SettingsViewState extends State<SettingsView> {
-  static const _storage = FlutterSecureStorage();
+  static const _storage = SecureStore();
 
   String? _storeName;
   String? _printerIp;
   int _offlinePendingCount = 0;
   int _offlineFailedCount = 0;
   bool _loading = true;
+  bool _localDisplay = false;
+  int _displayCount = 1;
+  bool _browserDisplay = false;
+  String? _browserDisplayUrl;
 
   @override
   void initState() {
@@ -44,8 +52,14 @@ class _SettingsViewState extends State<SettingsView> {
     final printerIp = await _storage.read(key: 'PrinterIP');
     final offlineCount = await OfflineSaleRepository().getPendingCount();
     final failedCount = await OfflineSaleRepository().getFailedCount();
+    final localDisplay = await LocalCustomerDisplay.isEnabled();
+    final displayCount = await LocalCustomerDisplay.displayCount();
+    final browserDisplay = await CustomerDisplay.isEnabled();
     if (!mounted) return;
     setState(() {
+      _localDisplay = localDisplay;
+      _displayCount = displayCount;
+      _browserDisplay = browserDisplay;
       _storeName = storeName;
       _printerIp = printerIp;
       _offlinePendingCount = offlineCount;
@@ -71,6 +85,47 @@ class _SettingsViewState extends State<SettingsView> {
       MaterialPageRoute(builder: (_) => const LoginTopView()),
       (route) => false,
     );
+  }
+
+  Future<void> _setLocalDisplay(bool value) async {
+    setState(() => _localDisplay = value);
+    await LocalCustomerDisplay.setEnabled(value);
+  }
+
+  // ブラウザの客用表示を使うときは、開くURLを表示する
+  Future<void> _setBrowserDisplay(bool value) async {
+    setState(() => _browserDisplay = value);
+    await CustomerDisplay.setEnabled(value);
+    if (!value) return;
+    try {
+      final result = await SaleExtrasApi.customerDisplayUrl();
+      if (!mounted) return;
+      setState(() => _browserDisplayUrl = result['url']?.toString());
+    } catch (_) {
+      if (mounted) {
+        showMessage(
+          context,
+          '客用表示のURLを取得できませんでした。通信を確認してください',
+          MessageType.error,
+        );
+      }
+    }
+  }
+
+  // OnLiPosOS: 再起動・電源を切る
+  Future<void> _power({required bool reboot}) async {
+    final ok = await confirm(
+      context,
+      title: reboot ? '再起動しますか？' : '電源を切りますか？',
+      message: 'レジを締めるときは、先に「レジ精算」を行ってください。',
+      okLabel: reboot ? '再起動する' : '電源を切る',
+      danger: true,
+    );
+    if (!ok) return;
+    final done = reboot ? await OnLiPosOS.reboot() : await OnLiPosOS.powerOff();
+    if (!done && mounted) {
+      showMessage(context, '操作できませんでした。電源ボタンを押してください。', MessageType.error);
+    }
   }
 
   // プロビジョニング画面を開き、マスタ再同期を行う
@@ -104,6 +159,11 @@ class _SettingsViewState extends State<SettingsView> {
                       LabelValue('店舗', _storeName ?? '未取得'),
                       LabelValue('レシートプリンター', _printerIp ?? '未設定'),
                       LabelValue('アプリのバージョン', PosApiClient.appVersion),
+                      if (OnLiPosOS.isRunning)
+                        LabelValue(
+                          'OS',
+                          'OnLiPosOS ${OnLiPosOS.version}${OnLiPosOS.isLive ? '（お試し中）' : ''}',
+                        ),
                     ],
                   ),
                 ),
@@ -156,6 +216,37 @@ class _SettingsViewState extends State<SettingsView> {
                 ),
                 const SizedBox(height: 16),
                 SectionCard(
+                  title: '客用表示',
+                  child: Column(
+                    children: [
+                      if (LocalCustomerDisplay.supported)
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          value: _localDisplay,
+                          onChanged: _setLocalDisplay,
+                          title: const Text('この端末につないだ2つ目の画面に出す'),
+                          subtitle: Text(
+                            _displayCount >= 2
+                                ? '画面が$_displayCount台つながっています。レジの画面ではない方に全画面で出します'
+                                : '2つ目の画面がつながっていません。つなぐと、次に起動したときから出ます',
+                          ),
+                        ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: _browserDisplay,
+                        onChanged: _setBrowserDisplay,
+                        title: const Text('ほかの端末のブラウザに出す'),
+                        subtitle: _browserDisplay && _browserDisplayUrl != null
+                            ? SelectableText(
+                                'このURLをタブレットなどで開いてください: $_browserDisplayUrl',
+                              )
+                            : const Text('タブレットなどのブラウザで、お客様に合計金額を見せられます'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SectionCard(
                   title: '操作',
                   child: Wrap(
                     spacing: 12,
@@ -171,6 +262,18 @@ class _SettingsViewState extends State<SettingsView> {
                         icon: const Icon(Icons.logout),
                         label: const Text('業務を終わる'),
                       ),
+                      if (OnLiPosOS.isRunning) ...[
+                        OutlinedButton.icon(
+                          onPressed: () => _power(reboot: true),
+                          icon: const Icon(Icons.restart_alt),
+                          label: const Text('再起動'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _power(reboot: false),
+                          icon: const Icon(Icons.power_settings_new),
+                          label: const Text('電源を切る'),
+                        ),
+                      ],
                     ],
                   ),
                 ),

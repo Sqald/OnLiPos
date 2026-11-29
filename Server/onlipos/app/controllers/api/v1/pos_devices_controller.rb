@@ -51,9 +51,11 @@ class Api::V1::PosDevicesController < Api::V1::BaseController
 
   # POST /api/v1/pos_devices/top_user_login — 従業員コード＋PINでのログイン（POS端末利用開始時）。
   # permission を指定すると、その操作権限を持たない従業員はログイン時点で 403 になる。
+  # 精算前のレジがあれば register_session に返す（端末の再起動後などに、開設せず営業を再開するため）。
   def top_user_login
     authenticate_employee_pin(
-      not_found_message: I18n.t("api.v1.pos_devices.top_user_login.failure")
+      not_found_message: I18n.t("api.v1.pos_devices.top_user_login.failure"),
+      extra: -> { { register_session: open_register_session_json } }
     )
   end
 
@@ -115,7 +117,9 @@ class Api::V1::PosDevicesController < Api::V1::BaseController
     if current_register_session
       return render json: {
         success: false,
-        message: "前回のレジ精算が完了していません。先に精算（レジ締め）を実行してください"
+        code: "register_already_open",
+        message: "前回のレジ精算が完了していません。先に精算（レジ締め）を実行してください",
+        register_session: open_register_session_json
       }, status: :unprocessable_entity
     end
 
@@ -404,7 +408,8 @@ class Api::V1::PosDevicesController < Api::V1::BaseController
   # - 一定回数失敗するとロックする（Employee#increment_failed_attempts）
   # - 当店舗を操作できない従業員は 403
   # - params[:permission] が指定されていれば、その権限がない従業員は 403（各操作のログイン時チェック）
-  def authenticate_employee_pin(not_found_message:)
+  # - extra は認証に成功したときだけ評価し、応答に加える
+  def authenticate_employee_pin(not_found_message:, extra: -> { {} })
     permission = params[:permission].presence&.to_s
     if permission && !Employee::PERMISSION_CATALOG.key?(permission)
       return render json: { success: false, message: "不明な権限が指定されました" }, status: :bad_request
@@ -423,6 +428,19 @@ class Api::V1::PosDevicesController < Api::V1::BaseController
     render json: {
       success: true, employee_id: employee.id, employee_name: employee.name, permissions: employee.permission_keys,
       approval_token: approval_token, approval_permission: permission, approval_expires_at: approval.expires_at
+    }.merge(extra.call)
+  end
+
+  # この端末の精算前のレジ（なければ nil）
+  def open_register_session_json
+    session = current_register_session
+    return unless session
+
+    {
+      id: session.id,
+      z_number: session.z_number,
+      business_date: session.business_date.to_s,
+      opened_at: session.opened_at
     }
   end
 
