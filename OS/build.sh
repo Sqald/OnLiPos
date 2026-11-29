@@ -72,7 +72,10 @@ fi
 endstep
 
 step "OnLiPosOS の設定を入れる"
-cp -a "$HERE/rootfs/." "$ROOTFS/"
+# 持ち主は root にする（sudo・polkit は root 以外が持つ設定ファイルを読まない）
+cp -r --preserve=mode,timestamps "$HERE/rootfs/." "$ROOTFS/"
+chmod 0440 "$ROOTFS/etc/sudoers.d/onliposos-live"
+in_root visudo -cq
 cat >"$ROOTFS/etc/onliposos-release" <<EOF
 NAME="OnLiPosOS"
 VERSION="$VERSION"
@@ -118,7 +121,7 @@ endstep
 
 step "ISO の中身を作る"
 mkdir -p "$ISO/live" "$ISO/.disk" "$ISO/boot/grub/fonts" "$ISO/boot/grub/i386-pc"
-cp -a "$HERE/iso/." "$ISO/"
+cp -r "$HERE/iso/." "$ISO/"
 cp "$(ls "$ROOTFS"/boot/vmlinuz-* | sort -V | tail -n1)" "$ISO/live/vmlinuz"
 cp "$(ls "$ROOTFS"/boot/initrd.img-* | sort -V | tail -n1)" "$ISO/live/initrd.img"
 mksquashfs "$ROOTFS" "$ISO/live/filesystem.squashfs" -comp zstd -Xcompression-level 15 -noappend -quiet

@@ -72,7 +72,7 @@ rm -f "$work/mon.sock"
 start_tpm
 qemu-system-x86_64 "${common[@]}" -monitor unix:"$work/mon.sock",server,nowait -serial file:"$out/install-serial.log" \
   -cdrom "$iso" -kernel "$work/vmlinuz" -initrd "$work/initrd.img" \
-  -append "boot=live console=ttyS0 loglevel=4 onliposos.mode=install onliposos.autoinstall=/dev/vda" &
+  -append "boot=live console=ttyS0 loglevel=4 systemd.journald.forward_to_console=1 onliposos.mode=install onliposos.autoinstall=/dev/vda" &
 pid=$!
 for i in $(seq 1 120); do  # 最大20分
   sleep 10
