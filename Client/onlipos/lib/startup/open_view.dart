@@ -8,9 +8,11 @@ import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/cash/denomination_form.dart';
 
 import 'open_api.dart';
+import 'resume_register.dart';
 import '../menu/menu_top_view.dart';
 import '../login/login_top_view.dart';
-import '../sale/escpos/lan_recipt_api.dart';
+
+import 'package:onlipos/receipt/receipt_printer.dart';
 
 class OpenView extends StatefulWidget {
   final int employeeId;
@@ -128,6 +130,18 @@ class _OpenViewState extends State<OpenView> {
         ),
       );
     } else if (mounted) {
+      // 応答を受け取れないまま開設が済んでいた場合など: そのまま営業を始められる
+      if (result['code'] == 'register_already_open' &&
+          await resumeOpenRegister(
+            context,
+            registerSession: result['register_session'],
+            employeeId: widget.employeeId,
+            employeeName: widget.employeeName,
+            permissions: widget.permissions,
+          )) {
+        return;
+      }
+      if (!mounted) return;
       showMessage(
         context,
         result['message']?.toString() ?? 'レジを開設できませんでした',

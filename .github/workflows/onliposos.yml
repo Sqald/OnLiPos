@@ -1,0 +1,120 @@
+name: OnLiPosOS
+
+# OnLiPos Client だけが動く Linux（OnLiPosOS）の ISO を作り、QEMU で起動・インストールを試す
+on:
+  push:
+    branches: [main]
+    paths:
+      - "OS/**"
+      - "Client/**"
+      - ".github/workflows/onliposos.yml"
+  pull_request:
+    paths:
+      - "OS/**"
+      - "Client/onlipos/linux/**"
+      - "Client/onlipos/lib/os/**"
+      - "Client/onlipos/lib/storage/**"
+      - "Client/onlipos/lib/customer_display/**"
+      - ".github/workflows/onliposos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: onliposos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  client_deb:
+    name: Client (.deb)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgtk-3-dev libsecret-1-dev
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+
+      - name: Build Linux
+        working-directory: Client/onlipos
+        run: |
+          flutter pub get
+          flutter build linux --release
+
+      - name: Package .deb
+        run: |
+          version=$(sed -n 's/^version: *//p' Client/onlipos/pubspec.yaml)
+          mkdir -p dist
+          OS/client-deb/build-deb.sh Client/onlipos/build/linux/x64/release/bundle "$version" dist/onlipos-client.deb
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: onlipos-client-deb
+          path: dist/onlipos-client.deb
+          retention-days: 7
+
+  iso:
+    name: Build ISO
+    runs-on: ubuntu-24.04
+    needs: client_deb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: onlipos-client-deb
+          path: dist
+
+      - name: Build ISO (Debian 13)
+        run: |
+          docker run --rm --privileged -v "$PWD:/src" debian:trixie \
+            bash /src/OS/build.sh --client-deb /src/dist/onlipos-client.deb --out /src/out
+          sudo chown -R "$USER" out
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: onliposos-iso
+          path: out/
+          retention-days: 7
+          compression-level: 0
+
+  boot_test:
+    name: Boot & install test (QEMU)
+    runs-on: ubuntu-24.04
+    needs: iso
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: onliposos-iso
+          path: out
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools socat xorriso python3-pil
+
+      - name: Boot, install and boot from disk
+        run: OS/test/qemu-test.sh out/onliposos-*.iso screenshots
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: onliposos-screenshots
+          path: screenshots/
+          retention-days: 7

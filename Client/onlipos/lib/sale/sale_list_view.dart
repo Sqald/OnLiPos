@@ -2,10 +2,11 @@
 // タップして数量を増減させるUI）。商品タブとセット商品タブを切り替えて操作する。
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/ui/common.dart';
+import 'package:onlipos/ui/scanner_buffer.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/sale/cart_panel.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:onlipos/storage/secure_store.dart';
 import 'package:onlipos/login/operator_input_view.dart';
 import 'package:onlipos/product/catalog_service.dart';
 import 'package:onlipos/product/product.dart';
@@ -76,7 +77,7 @@ class _SaleListViewState extends State<SaleListView>
   }
 
   Future<void> _loadPosRole() async {
-    const storage = FlutterSecureStorage();
+    const storage = SecureStore();
     final role = await storage.read(key: 'PosRole') ?? 'standard';
     if (mounted) setState(() => _posRole = role);
   }
@@ -140,10 +141,36 @@ class _SaleListViewState extends State<SaleListView>
     });
   }
 
-  Future<void> _incrementProduct(int indexInFiltered) async {
-    var item = _filteredProductItems[indexInFiltered];
+  // バーコードを読み取ったら、その商品を1つ足す（検索欄に入力しているときを除く）
+  late final _scanner = ScannerBuffer(_onScan);
+
+  Future<void> _onScan(String code) async {
+    final product = _allProductItems
+        .where((i) => i.product.code == code && !_isExtraRow(i))
+        .firstOrNull;
+    if (product != null) return _addProduct(product, chooseVariant: false);
+    final bundle = _allBundleItems
+        .where((i) => i.bundleCode == code)
+        .firstOrNull;
+    if (bundle != null) {
+      setState(() => bundle.quantity++);
+      return;
+    }
+    showMessage(context, '商品が見つかりません（$code）', MessageType.error);
+  }
+
+  Future<void> _incrementProduct(int indexInFiltered) =>
+      _addProduct(_filteredProductItems[indexInFiltered]);
+
+  Future<void> _addProduct(
+    ScannedItem selected, {
+    bool chooseVariant = true,
+  }) async {
+    var item = selected;
     // バリエーション（色・サイズなど）のある商品は、選んでから登録する
-    if (!_isExtraRow(item) && item.product.variantGroup != null) {
+    if (chooseVariant &&
+        !_isExtraRow(item) &&
+        item.product.variantGroup != null) {
       final chosen = await _chooseVariant(item.product);
       if (chosen == null || !mounted) return;
       item = chosen;
@@ -168,8 +195,10 @@ class _SaleListViewState extends State<SaleListView>
         );
       }
     }
-    if (!mounted) return;
-    setState(() => item.quantity++);
+    // 量り売りは、量るたびに別の行として登録する
+    if (!mounted || item.weightGrams != null) return;
+    item.quantity++;
+    _applyFilter();
   }
 
   Future<ScannedItem?> _chooseVariant(Product product) {
@@ -260,14 +289,17 @@ class _SaleListViewState extends State<SaleListView>
   Future<void> _addCustomPriceItem(Product product) async {
     final result = await showDialog<({int price, String? reason})>(
       context: context,
-      builder: (ctx) => PriceEditDialog(product: product),
+      builder: (ctx) => PriceEditDialog(
+        product: product,
+        basePrice: product.basePrice(_eatIn),
+      ),
     );
 
     if (result == null) return;
     final newPrice = result.price;
     final reason = result.reason;
 
-    if (newPrice == product.price) {
+    if (newPrice == product.basePrice(_eatIn)) {
       // 元の価格と同じなら通常の行のカウンタを上げる
       final regularIdx = _allProductItems.indexWhere(
         (i) => i.product.id == product.id && i.overridePrice == null,
@@ -432,7 +464,7 @@ class _SaleListViewState extends State<SaleListView>
       color: selected ? AppColors.primarySoft : null,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onPlus,
+        onTap: item.weightGrams != null ? null : onPlus,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
           child: Row(
@@ -493,7 +525,7 @@ class _SaleListViewState extends State<SaleListView>
               QuantityStepper(
                 quantity: item.quantity,
                 onMinus: selected ? onMinus : null,
-                onPlus: onPlus,
+                onPlus: item.weightGrams != null ? null : onPlus,
               ),
               SizedBox(
                 width: 92,
@@ -580,98 +612,106 @@ class _SaleListViewState extends State<SaleListView>
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _leave();
       },
-      child: Scaffold(
-        appBar: AppHeader(
-          'お会計（一覧から選ぶ）',
-          subtitle: '担当: ${widget.operatorName}',
-          onBack: _leave,
-          actions: [
-            IconButton.outlined(
-              tooltip: '担当者を変える',
-              onPressed: _changeOperator,
-              icon: const Icon(Icons.manage_accounts_outlined),
-            ),
-          ],
-        ),
-        body: _isLoading
-            ? const Center(child: CircularProgressIndicator())
-            : LayoutBuilder(
-                builder: (context, box) => Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        children: [
-                          Container(
-                            color: AppColors.surface,
-                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-                            child: Column(
-                              children: [
-                                TextField(
-                                  controller: _searchController,
-                                  decoration: InputDecoration(
-                                    hintText: '商品名・商品コードで探す',
-                                    prefixIcon: const Icon(Icons.search),
-                                    contentPadding: EdgeInsets.zero,
-                                    suffixIcon:
-                                        _searchController.text.isNotEmpty
-                                        ? IconButton(
-                                            tooltip: '入力を消す',
-                                            icon: const Icon(Icons.clear),
-                                            onPressed: _searchController.clear,
-                                          )
-                                        : null,
-                                  ),
-                                ),
-                                TabBar(
-                                  controller: _tabController,
-                                  tabs: [
-                                    Tab(
-                                      text:
-                                          '商品（${_filteredProductItems.length}）',
-                                    ),
-                                    Tab(
-                                      text:
-                                          'セット（${_filteredBundleItems.length}）',
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          Expanded(
-                            child: TabBarView(
-                              controller: _tabController,
-                              children: [_buildProductTab(), _buildBundleTab()],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(
-                      width: (box.maxWidth * 0.34).clamp(250, 380),
-                      child: CartSummaryPanel(
-                        itemCount: _totalItems,
-                        total: _totalAmount,
-                        tax: _totalTax,
-                        promotionDiscount: _quote.promotionDiscount,
-                        primaryLabel: _isClient ? 'ホスト機へ送る' : 'お会計へ',
-                        primaryIcon: _isClient ? Icons.send : Icons.payments,
-                        onPrimary: _totalItems == 0
-                            ? null
-                            : (_isClient ? _transferToHost : _subtotal),
-                        actions: [
-                          (
-                            icon: Icons.delete_sweep_outlined,
-                            label: 'すべて取り消す',
-                            onTap: _totalItems == 0 ? null : _allClear,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+      child: Focus(
+        autofocus: true,
+        onKeyEvent: (_, event) => _scanner.handle(event),
+        child: Scaffold(
+          appBar: AppHeader(
+            'お会計（一覧から選ぶ）',
+            subtitle: '担当: ${widget.operatorName}',
+            onBack: _leave,
+            actions: [
+              IconButton.outlined(
+                tooltip: '担当者を変える',
+                onPressed: _changeOperator,
+                icon: const Icon(Icons.manage_accounts_outlined),
               ),
+            ],
+          ),
+          body: _isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : LayoutBuilder(
+                  builder: (context, box) => Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          children: [
+                            Container(
+                              color: AppColors.surface,
+                              padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                              child: Column(
+                                children: [
+                                  TextField(
+                                    controller: _searchController,
+                                    decoration: InputDecoration(
+                                      hintText: '商品名・商品コードで探す',
+                                      prefixIcon: const Icon(Icons.search),
+                                      contentPadding: EdgeInsets.zero,
+                                      suffixIcon:
+                                          _searchController.text.isNotEmpty
+                                          ? IconButton(
+                                              tooltip: '入力を消す',
+                                              icon: const Icon(Icons.clear),
+                                              onPressed:
+                                                  _searchController.clear,
+                                            )
+                                          : null,
+                                    ),
+                                  ),
+                                  TabBar(
+                                    controller: _tabController,
+                                    tabs: [
+                                      Tab(
+                                        text:
+                                            '商品（${_filteredProductItems.length}）',
+                                      ),
+                                      Tab(
+                                        text:
+                                            'セット（${_filteredBundleItems.length}）',
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              child: TabBarView(
+                                controller: _tabController,
+                                children: [
+                                  _buildProductTab(),
+                                  _buildBundleTab(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        width: (box.maxWidth * 0.34).clamp(250, 380),
+                        child: CartSummaryPanel(
+                          itemCount: _totalItems,
+                          total: _totalAmount,
+                          tax: _totalTax,
+                          promotionDiscount: _quote.promotionDiscount,
+                          primaryLabel: _isClient ? 'ホスト機へ送る' : 'お会計へ',
+                          primaryIcon: _isClient ? Icons.send : Icons.payments,
+                          onPrimary: _totalItems == 0
+                              ? null
+                              : (_isClient ? _transferToHost : _subtotal),
+                          actions: [
+                            (
+                              icon: Icons.delete_sweep_outlined,
+                              label: 'すべて取り消す',
+                              onTap: _totalItems == 0 ? null : _allClear,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
       ),
     );
   }

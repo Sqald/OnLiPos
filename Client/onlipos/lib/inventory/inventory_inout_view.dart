@@ -6,6 +6,8 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/sale/cart_panel.dart';
 import 'package:onlipos/ui/common.dart';
+import 'package:onlipos/ui/key_field.dart';
+import 'package:onlipos/ui/pad_field.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/login/operator_sign_in_panel.dart';
@@ -83,8 +85,15 @@ class _InventoryInOutViewState extends State<InventoryInOutView> {
       );
       _janController.clear();
       _quantityController.text = '1';
+      KeyInput.selectAll(_quantityController);
     });
     _janFocus.requestFocus();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    KeyInput.selectAll(_quantityController);
   }
 
   /// 積み上げた入出荷明細をまとめてサーバーへ送信し、成功したら明細をクリアする
@@ -180,11 +189,14 @@ class _InventoryInOutViewState extends State<InventoryInOutView> {
                       setState(() => _isInbound = v.first),
                 ),
                 SizedBox(
-                  width: 260,
-                  child: TextField(
+                  width: 300,
+                  child: KeyField(
                     controller: _janController,
                     focusNode: _janFocus,
                     autofocus: true,
+                    digitsOnly: false,
+                    allowKeyboard: true,
+                    maxLength: 40,
                     decoration: const InputDecoration(
                       labelText: '商品コード（バーコード）',
                       prefixIcon: Icon(Icons.qr_code_scanner),
@@ -194,14 +206,12 @@ class _InventoryInOutViewState extends State<InventoryInOutView> {
                 ),
                 SizedBox(
                   width: 120,
-                  child: TextField(
+                  child: PadField(
                     controller: _quantityController,
-                    keyboardType: TextInputType.number,
-                    textAlign: TextAlign.right,
-                    decoration: const InputDecoration(
-                      labelText: '数量',
-                      suffixText: '個',
-                    ),
+                    title: '数量',
+                    suffix: '個',
+                    maxLength: 5,
+                    decoration: const InputDecoration(labelText: '数量'),
                     onSubmitted: (_) => _addItem(),
                   ),
                 ),

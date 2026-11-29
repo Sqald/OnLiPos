@@ -119,6 +119,7 @@ class Api::V1::RefundsController < Api::V1::BaseController
 
     # 返品明細の妥当性確認・返金額計算・返品レコード作成・在庫戻しを1トランザクションで行う
     refund = nil
+    entry = nil
     ActiveRecord::Base.transaction do
       # ロック取得後に返品済み数量・取消状態を確認し、同時実行でも二重に返金しないようにする
       sale.lock!
@@ -183,7 +184,7 @@ class Api::V1::RefundsController < Api::V1::BaseController
       end
       Loyalty.apply_refund!(refund)
 
-      JournalEntry.create_from_refund!(refund, refund.refund_details)
+      entry = JournalEntry.create_from_refund!(refund, refund.refund_details)
     end
 
     Webhook.publish(sale.user, "refund.created", SalePayload.refund(refund))
@@ -192,7 +193,8 @@ class Api::V1::RefundsController < Api::V1::BaseController
       refund_id: refund.id,
       refund_receipt_number: refund.refund_receipt_number,
       total_refund_amount: refund.total_amount,
-      payments: refund.refund_payments.map { |p| { method: RefundPayment.defined_enums["method"][p.method], amount: p.amount } }
+      payments: refund.refund_payments.map { |p| { method: RefundPayment.defined_enums["method"][p.method], amount: p.amount } },
+      receipt: entry.payload["receipt"] || entry.payload[:receipt]
     }, status: :created
   rescue RefundCalculator::Error => e
     render json: { success: false, message: e.message }, status: :unprocessable_entity

@@ -50,8 +50,8 @@ void main() {
       await tester.pumpWidget(_app(repo: repo));
       await tester.pump();
 
-      // 商品名フィールド（2番目のTextField）に入力
-      final nameField = find.byType(TextField).at(1);
+      // 商品名フィールドに入力
+      final nameField = find.byType(TextField);
       await tester.enterText(nameField, 'テスト');
       await tester.pump();
 
@@ -64,7 +64,7 @@ void main() {
       await tester.pump();
 
       // 商品名検索
-      final nameField = find.byType(TextField).at(1);
+      final nameField = find.byType(TextField);
       await tester.enterText(nameField, 'テスト');
       await tester.pump();
 
@@ -85,7 +85,7 @@ void main() {
       await tester.pump();
 
       // 商品を追加
-      await tester.enterText(find.byType(TextField).at(1), 'テスト');
+      await tester.enterText(find.byType(TextField), 'テスト');
       await tester.pump();
       await tester.tap(find.text('テスト商品1'));
       await tester.pump();
@@ -106,7 +106,7 @@ void main() {
       await tester.pump();
 
       // 商品を追加して枚数を2にする
-      await tester.enterText(find.byType(TextField).at(1), 'テスト');
+      await tester.enterText(find.byType(TextField), 'テスト');
       await tester.pump();
       await tester.tap(find.text('テスト商品1'));
       await tester.pump();
@@ -129,7 +129,7 @@ void main() {
       await tester.pump();
 
       // 商品を追加
-      await tester.enterText(find.byType(TextField).at(1), 'テスト');
+      await tester.enterText(find.byType(TextField), 'テスト');
       await tester.pump();
       await tester.tap(find.text('テスト商品1'));
       await tester.pump();
@@ -148,14 +148,14 @@ void main() {
       await tester.pump();
 
       // 1回目追加
-      await tester.enterText(find.byType(TextField).at(1), 'テスト');
+      await tester.enterText(find.byType(TextField), 'テスト');
       await tester.pump();
       await tester.tap(find.text('テスト商品1').first);
       await tester.pump();
       await tester.pump();
 
       // 2回目追加（検索結果と印刷リストに同名テキストが出るので .first で検索結果側を選ぶ）
-      await tester.enterText(find.byType(TextField).at(1), 'テスト');
+      await tester.enterText(find.byType(TextField), 'テスト');
       await tester.pump();
       await tester.tap(find.text('テスト商品1').first);
       await tester.pump();

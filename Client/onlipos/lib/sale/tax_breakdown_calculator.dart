@@ -21,9 +21,10 @@ class TaxBreakdownCalculator {
 
     final keys = groups.keys.toList()
       ..sort((a, b) {
-        final ra = int.parse(a.split(':')[0]);
-        final rb = int.parse(b.split(':')[0]);
-        return ra.compareTo(rb);
+        // 税率、税区分（内税・外税・非課税）の順。サーバーの記録と並びをそろえる
+        final pa = a.split(':').map(int.parse).toList();
+        final pb = b.split(':').map(int.parse).toList();
+        return pa[0] != pb[0] ? pa[0].compareTo(pb[0]) : pa[1].compareTo(pb[1]);
       });
 
     return keys.map((key) {

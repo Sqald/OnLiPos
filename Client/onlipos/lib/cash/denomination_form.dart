@@ -3,9 +3,10 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:onlipos/ui/app_theme.dart';
+import 'package:onlipos/ui/amount_dialog.dart';
 import 'package:onlipos/ui/common.dart';
+import 'package:onlipos/ui/key_field.dart';
 import 'package:onlipos/ui/num_pad.dart';
 
 class DenominationForm extends StatefulWidget {
@@ -80,7 +81,10 @@ class _DenominationFormState extends State<DenominationForm> {
         final withPad = box.maxWidth >= 900;
         final wide = box.maxWidth >= 640;
         final summary = _summary(compact: !wide);
-        final fields = _fields(columns: box.maxWidth >= 1120 ? 2 : 1);
+        final fields = _fields(
+          columns: box.maxWidth >= 1120 ? 2 : 1,
+          withPad: withPad,
+        );
         if (!wide) {
           return Column(
             children: [
@@ -192,7 +196,19 @@ class _DenominationFormState extends State<DenominationForm> {
     ),
   );
 
-  Widget _fields({required int columns}) {
+  Future<void> _openPad(int denomination) async {
+    final text = await showNumberDialog(
+      context,
+      title: '${yen(denomination)} の枚数',
+      initial: widget.controllers[denomination]!.text,
+      suffix: '枚',
+      maxLength: 4,
+      number: true,
+    );
+    if (text != null) KeyInput.set(widget.controllers[denomination]!, text);
+  }
+
+  Widget _fields({required int columns, required bool withPad}) {
     final entries = widget.controllers.entries.toList();
     return GridView.builder(
       padding: const EdgeInsets.all(16),
@@ -223,13 +239,14 @@ class _DenominationFormState extends State<DenominationForm> {
             const SizedBox(width: 12),
             SizedBox(
               width: 130,
-              child: TextField(
+              child: KeyField(
                 controller: controller,
                 focusNode: _focus[denomination],
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                number: true,
+                maxLength: 4,
                 textAlign: TextAlign.right,
-                textInputAction: TextInputAction.next,
+                // テンキーが並ばない狭い画面では、触れるとテンキーを開く
+                onTouch: withPad ? null : () => _openPad(denomination),
                 onSubmitted: (_) => _next(),
                 style: const TextStyle(
                   fontSize: 20,

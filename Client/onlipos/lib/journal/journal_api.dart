@@ -2,11 +2,11 @@
 /// 接続先URLと認証トークンはSecureStorageから読み取る。
 library;
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:onlipos/storage/secure_store.dart';
 import 'package:onlipos/api/pos_api_client.dart';
 
 class JournalApi {
-  static const _storage = FlutterSecureStorage();
+  static const _storage = SecureStore();
 
   /// GET /api/v1/journals
   /// [posId]・[date](YYYY-MM-DD)・[type] は省略可能。

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:onlipos/customer_display/customer_display_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -58,6 +59,8 @@ import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/status_footer.dart';
 import 'package:printing/printing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'support/input.dart';
 
 final _screenshotDir = Platform.environment['SCREENSHOT_DIR'];
 const _sizes = {
@@ -533,9 +536,47 @@ void main() {
         summary: {'id': 1, 'entry_type': 'sale'},
       ),
     ),
+    for (final type in const [
+      'refund',
+      'void',
+      'receipt_issue',
+      'register_open',
+      'cash_check',
+      'cash_pickup',
+      'cash_movement',
+      'register_close',
+    ])
+      '33_journal_$type': () => _Pushed(
+        JournalDetailView(
+          employeeId: 1,
+          summary: {'id': 1, 'entry_type': type},
+        ),
+      ),
     '34_settings': () => const _Pushed(SettingsView()),
     '35_failed': () => const _Pushed(FailedSalesView()),
     '36_sync': () => const ProvisioningPage(),
+    '37_customer_display_idle': () => const CustomerDisplayScreen(
+      state: CustomerDisplayState(storeName: '渋谷本店'),
+    ),
+    '37_customer_display_cart': () => const CustomerDisplayScreen(
+      state: CustomerDisplayState(
+        items: [
+          CustomerDisplayLine('とても長い名前の季節限定のお弁当（大盛り・特製ソース付き）', 2, 3080),
+          CustomerDisplayLine('お茶 500ml', 1, 160),
+          CustomerDisplayLine('レジ袋', 1, 5),
+          CustomerDisplayLine('おにぎり 鮭', 1, 180),
+          CustomerDisplayLine('おにぎり 梅', 1, 180),
+          CustomerDisplayLine('からあげ', 3, 690),
+          CustomerDisplayLine('サラダ', 1, 380),
+          CustomerDisplayLine('プリン', 1, 220),
+          CustomerDisplayLine('コーヒー', 1, 150),
+        ],
+        total: 5045,
+      ),
+    ),
+    '37_customer_display_thanks': () => const CustomerDisplayScreen(
+      state: CustomerDisplayState(total: 5045, paid: 10000, change: 4955),
+    ),
     '40_auth_dialog': () => _dialog(
       (c) => showEmployeeAuthDialog(
         c,
@@ -550,7 +591,7 @@ void main() {
     '42_price_dialog': () => _dialog(
       (c) => showDialog<void>(
         context: c,
-        builder: (_) => PriceEditDialog(product: _bento),
+        builder: (_) => PriceEditDialog(product: _bento, basePrice: 1540),
       ),
     ),
     '43_weight_dialog': () => _dialog(
@@ -607,9 +648,8 @@ void main() {
             await tester.pumpWidget(_app(build(), key: key));
             await settle();
             if (afterAuth.contains(name)) {
-              final fields = find.byType(TextField);
-              await tester.enterText(fields.at(0), '1001');
-              await tester.enterText(fields.at(1), '1234');
+              await typeInto(tester, keyField('従業員番号'), '1001');
+              await typeInto(tester, keyField('PIN（暗証番号）'), '1234');
               final open = find.text('開く');
               await tester.ensureVisible(open);
               await tester.tap(open);
@@ -617,6 +657,8 @@ void main() {
             }
             expect(tester.takeException(), isNull);
             expect(find.byType(StatusFooter), findsOneWidget);
+            // 開いただけでは、画面のキーボードを出さない
+            expect(tester.testTextInput.hasAnyClients, isFalse);
 
             if (_screenshotDir != null) {
               await tester.runAsync(() async {

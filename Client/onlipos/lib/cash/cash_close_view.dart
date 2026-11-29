@@ -1,13 +1,16 @@
 /// レジ精算（締め）画面。
 /// 営業終了時に金種別枚数を入力してレジ内現金の合計を算出し、
 /// サーバーへ精算を登録して精算（Z）レポートを印字する。
-/// 精算完了後はログアウトまたはアプリ終了を選択させる。
+/// 精算完了後はログアウトまたはアプリ終了（OnLiPosOS では電源を切る）を選択させる。
 library;
 
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:onlipos/os/onliposos.dart';
+import 'package:onlipos/sale/offline_sale_repository.dart';
+import 'package:onlipos/sale/send_to_api.dart';
 import 'package:onlipos/ui/app_session.dart';
 import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/app_theme.dart';
@@ -16,7 +19,9 @@ import 'package:onlipos/cash/denomination_form.dart';
 import 'package:flutter/services.dart';
 
 import '../login/login_top_view.dart';
-import '../sale/escpos/lan_recipt_api.dart';
+
+import 'package:onlipos/receipt/receipt_printer.dart';
+
 import 'cash_log_api.dart';
 
 class CashCloseView extends StatefulWidget {
@@ -168,6 +173,7 @@ class _CashCloseViewState extends State<CashCloseView> {
 
     if (result['success'] == true) {
       // 精算（Z）レポートを印字（サーバーで確定保存されたスナップショットを取得）
+      PrintResult? printed;
       final session = result['register_session'];
       if (session is Map && session['z_number'] != null) {
         final zNumber = (session['z_number'] as num).toInt();
@@ -176,25 +182,29 @@ class _CashCloseViewState extends State<CashCloseView> {
           zNumber: zNumber,
         );
         if (report['success'] == true) {
-          await ReceiptPrinter.printRegisterReport(report);
+          printed = await ReceiptPrinter.printRegisterReport(report);
         }
       }
       if (!mounted) return;
-      _showClosingDialog();
+      _showClosingDialog(printFailed: printed == PrintResult.failed);
     } else {
       final message = result['message']?.toString() ?? 'エラーが発生しました';
       showMessage(context, message, MessageType.error);
     }
   }
 
-  // 精算完了後にログアウトまたはアプリ終了を選ばせるダイアログを表示する
-  void _showClosingDialog() {
+  // 精算完了後にログアウトまたはアプリ終了（OnLiPosOS では電源を切る）を選ばせるダイアログを表示する
+  void _showClosingDialog({bool printFailed = false}) {
     showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: const Text('レジ精算が完了しました'),
-        content: const Text('お疲れさまでした。このあとどうしますか？'),
+        content: Text(
+          printFailed
+              ? 'レジ精算は登録済みですが、レポートを印字できませんでした。\nプリンターの電源・用紙・通信を確認してください。\n\nこのあとどうしますか？'
+              : 'お疲れさまでした。このあとどうしますか？',
+        ),
         actions: [
           OutlinedButton.icon(
             icon: const Icon(Icons.logout),
@@ -210,10 +220,13 @@ class _CashCloseViewState extends State<CashCloseView> {
           ),
           FilledButton.icon(
             icon: const Icon(Icons.power_settings_new),
-            label: const Text('アプリを終了する'),
+            label: Text(OnLiPosOS.isRunning ? '電源を切る' : 'アプリを終了する'),
             style: FilledButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () {
-              if (kIsWeb) {
+              if (OnLiPosOS.isRunning) {
+                Navigator.of(ctx).pop();
+                _powerOff();
+              } else if (kIsWeb) {
                 SystemNavigator.pop();
               } else if (Platform.isAndroid || Platform.isIOS) {
                 SystemNavigator.pop();
@@ -225,6 +238,49 @@ class _CashCloseViewState extends State<CashCloseView> {
         ],
       ),
     );
+  }
+
+  // OnLiPosOS: 未送信の会計を送ってから電源を切る
+  Future<void> _powerOff() async {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(width: 20),
+            Expanded(child: Text('未送信の会計を送っています…')),
+          ],
+        ),
+      ),
+    );
+    try {
+      await SentToApi().drainOfflineQueue().timeout(
+        const Duration(seconds: 20),
+      );
+    } catch (_) {
+      // 送れなかった会計は端末に残り、次に起動したときに送る
+    }
+    final pending = await OfflineSaleRepository().getPendingCount();
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    if (pending > 0) {
+      final ok = await confirm(
+        context,
+        title: '未送信の会計が$pending件あります',
+        message: '通信できないため送れませんでした。会計は端末に残り、次に電源を入れたときに送ります。\nこのまま電源を切りますか？',
+        okLabel: '電源を切る',
+      );
+      if (!ok || !mounted) {
+        _showClosingDialog();
+        return;
+      }
+    }
+    if (!await OnLiPosOS.powerOff() && mounted) {
+      showMessage(context, '電源を切れませんでした。電源ボタンを押してください。', MessageType.error);
+      _showClosingDialog();
+    }
   }
 
   @override

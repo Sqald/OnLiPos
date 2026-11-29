@@ -2,9 +2,9 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/common.dart';
+import 'package:onlipos/ui/key_field.dart';
 import 'package:onlipos/ui/num_pad.dart';
 
 /// 入力された文字を返す。やめた場合は null
@@ -18,6 +18,9 @@ Future<String?> showNumberDialog(
   String okLabel = '決定',
   int maxLength = 9,
   bool allowLetters = false,
+
+  /// 金額・数量として扱う（先頭の 0 を取り除く）
+  bool number = false,
 
   /// 入力できる内容でなければ、その理由を返す
   String? Function(String value)? validate,
@@ -36,6 +39,7 @@ Future<String?> showNumberDialog(
       okLabel: okLabel,
       maxLength: maxLength,
       allowLetters: allowLetters,
+      number: number,
       validate: validate,
       preview: preview,
     ),
@@ -56,6 +60,7 @@ Future<int?> showAmountDialog(
     message: message ?? '${yen(max)} まで入力できます',
     initial: '$initial',
     prefix: '¥ ',
+    number: true,
     validate: (value) {
       final amount = int.tryParse(value) ?? 0;
       if (amount <= 0) return '金額を入力してください';
@@ -76,6 +81,7 @@ class _NumberDialog extends StatefulWidget {
     required this.okLabel,
     required this.maxLength,
     required this.allowLetters,
+    required this.number,
     this.validate,
     this.preview,
   });
@@ -88,6 +94,7 @@ class _NumberDialog extends StatefulWidget {
   final String okLabel;
   final int maxLength;
   final bool allowLetters;
+  final bool number;
   final String? Function(String value)? validate;
   final String Function(String value)? preview;
 
@@ -139,15 +146,13 @@ class _NumberDialogState extends State<_NumberDialog> {
               style: const TextStyle(fontSize: 15, color: AppColors.secondary),
             ),
           ),
-        TextField(
+        KeyField(
           controller: _controller,
           autofocus: true,
-          keyboardType: widget.allowLetters
-              ? TextInputType.text
-              : TextInputType.none,
-          inputFormatters: widget.allowLetters
-              ? null
-              : [FilteringTextInputFormatter.digitsOnly],
+          digitsOnly: !widget.allowLetters,
+          number: widget.number,
+          allowKeyboard: widget.allowLetters,
+          maxLength: widget.maxLength,
           textAlign: widget.allowLetters ? TextAlign.left : TextAlign.right,
           style: const TextStyle(fontSize: 30, fontWeight: FontWeight.bold),
           decoration: InputDecoration(
@@ -172,6 +177,7 @@ class _NumberDialogState extends State<_NumberDialog> {
     final pad = NumPad(
       controller: _controller,
       maxLength: widget.maxLength,
+      showDoubleZero: widget.number,
       keyHeight: short ? 42 : 52,
       onChanged: () => setState(() => _error = null),
     );

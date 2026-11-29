@@ -3,14 +3,17 @@
 /// 回収レシートを印字する。
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
+import 'package:onlipos/ui/key_field.dart';
 import 'package:onlipos/ui/num_pad.dart';
 import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/app_header.dart';
 
 import 'cash_log_api.dart';
-import '../sale/escpos/lan_recipt_api.dart';
+
+import 'package:onlipos/receipt/receipt_printer.dart';
 
 class CashPickupView extends StatefulWidget {
   final int employeeId;
@@ -104,16 +107,29 @@ class _CashPickupViewState extends State<CashPickupView> {
     setState(() => _isLoading = false);
 
     if (result['success'] == true) {
-      ReceiptPrinter.printPickupReceipt(
-        pickupAmount: amount,
-        employeeName: widget.employeeName,
-        reason: _reasonController.text.isEmpty ? null : _reasonController.text,
+      final messenger = ScaffoldMessenger.of(context);
+      unawaited(
+        ReceiptPrinter.printPickup(
+          amount: amount,
+          employeeName: widget.employeeName,
+          reason: _reasonController.text.isEmpty
+              ? null
+              : _reasonController.text,
+        ).then((result) {
+          if (result == PrintResult.failed && messenger.mounted) {
+            showMessageOn(
+              messenger,
+              '回収は記録しましたが、印字できませんでした。${result.problem}',
+              MessageType.error,
+            );
+          }
+        }),
       );
       if (mounted) {
         showMessage(
           context,
           '¥${_formatCurrency(amount)} を回収しました',
-          MessageType.info,
+          MessageType.success,
         );
         Navigator.of(context).pop();
       }
@@ -129,11 +145,11 @@ class _CashPickupViewState extends State<CashPickupView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        TextField(
+        KeyField(
           controller: _amountController,
-          keyboardType: TextInputType.none,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           autofocus: true,
+          number: true,
+          maxLength: 8,
           textAlign: TextAlign.right,
           decoration: InputDecoration(labelText: '回収する金額', prefixText: '¥ '),
           style: const TextStyle(fontSize: 34, fontWeight: FontWeight.bold),

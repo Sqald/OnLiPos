@@ -3,6 +3,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/ui/app_theme.dart';
+import 'package:onlipos/ui/key_field.dart';
 import 'package:onlipos/ui/num_pad.dart';
 
 class CredentialPad extends StatefulWidget {
@@ -45,31 +46,52 @@ class _CredentialPadState extends State<CredentialPad> {
   final _codeFocus = FocusNode();
   final _pinFocus = FocusNode();
 
-  // 番号に英字を使う場合だけ、画面のキーボードを出す
-  bool _letters = false;
+  // テンキーの入力先。ボタンを押して選択が外れても、最後に選んだ欄のままにする
+  bool _pinActive = false;
 
   @override
   void initState() {
     super.initState();
-    _codeFocus.addListener(_refresh);
-    _pinFocus.addListener(_refresh);
-  }
-
-  void _refresh() {
-    if (mounted) setState(() {});
+    _codeFocus.addListener(_onFocus);
+    _pinFocus.addListener(_onFocus);
+    widget.codeController.addListener(_onCleared);
+    widget.pinController?.addListener(_onCleared);
   }
 
   @override
   void dispose() {
+    widget.codeController.removeListener(_onCleared);
+    widget.pinController?.removeListener(_onCleared);
     _codeFocus.dispose();
     _pinFocus.dispose();
     super.dispose();
   }
 
-  bool get _pinActive => widget.pinController != null && _pinFocus.hasFocus;
+  void _onFocus() {
+    if (!mounted) return;
+    setState(() {
+      if (_codeFocus.hasFocus) _pinActive = false;
+      if (_pinFocus.hasFocus) _pinActive = widget.pinController != null;
+    });
+  }
 
+  // 両方が空になったら（次の人の入力）、番号から入力する
+  void _onCleared() {
+    if (!mounted ||
+        !_pinActive ||
+        widget.codeController.text.isNotEmpty ||
+        (widget.pinController?.text.isNotEmpty ?? false)) {
+      return;
+    }
+    _codeFocus.requestFocus();
+  }
+
+  // 番号の次はPINへ進み、どちらも入っていれば決定する
   void _next() {
-    if (widget.pinController != null && !_pinActive) {
+    final pin = widget.pinController;
+    if (pin != null &&
+        pin.text.isEmpty &&
+        widget.codeController.text.trim().isNotEmpty) {
       _pinFocus.requestFocus();
     } else if (!widget.loading && widget.actions == null) {
       widget.onSubmit();
@@ -86,37 +108,27 @@ class _CredentialPadState extends State<CredentialPad> {
           widget.leading!,
           const SizedBox(height: 16),
         ],
-        TextField(
+        KeyField(
           controller: widget.codeController,
           focusNode: _codeFocus,
           autofocus: true,
-          keyboardType: _letters ? TextInputType.text : TextInputType.none,
-          textInputAction: TextInputAction.next,
+          digitsOnly: false,
+          allowKeyboard: true,
+          maxLength: 12,
           style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           decoration: InputDecoration(
             labelText: widget.codeLabel,
             prefixIcon: const Icon(Icons.person),
-            suffixIcon: IconButton(
-              tooltip: _letters ? 'テンキーで入力' : '文字のキーボードで入力',
-              icon: Icon(_letters ? Icons.dialpad : Icons.keyboard),
-              onPressed: () {
-                setState(() => _letters = !_letters);
-                _codeFocus.unfocus();
-                WidgetsBinding.instance.addPostFrameCallback(
-                  (_) => _codeFocus.requestFocus(),
-                );
-              },
-            ),
           ),
           onSubmitted: (_) => _next(),
         ),
         if (widget.pinController != null) ...[
           const SizedBox(height: 14),
-          TextField(
-            controller: widget.pinController,
+          KeyField(
+            controller: widget.pinController!,
             focusNode: _pinFocus,
             obscureText: true,
-            keyboardType: TextInputType.none,
+            maxLength: 6,
             style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
             decoration: const InputDecoration(
               labelText: 'PIN（暗証番号）',
@@ -152,7 +164,7 @@ class _CredentialPadState extends State<CredentialPad> {
             SizedBox(
               height: 58,
               child: ElevatedButton(
-                onPressed: widget.loading ? null : widget.onSubmit,
+                onPressed: widget.loading ? null : _next,
                 child: widget.loading
                     ? const SizedBox(
                         width: 24,

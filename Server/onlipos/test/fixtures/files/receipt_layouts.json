@@ -1,0 +1,956 @@
+[
+  {
+    "name": "現金・値引き・割引・会員・電子レシート",
+    "reprint": false,
+    "document": {
+      "version": 1,
+      "kind": "sale",
+      "store_name": "見本ベーカリー 本店",
+      "receipt_number": "mihon-honten-100-00000128",
+      "issued_at": "2026-11-24T12:34:56+09:00",
+      "invoice_number": "T1234567890123",
+      "note": "卓 3",
+      "discounts": [
+        {
+          "name": "まとめ買い",
+          "amount": 100
+        },
+        {
+          "name": "常連",
+          "amount": 46
+        }
+      ],
+      "subtotal_ex_tax": 3231,
+      "tax_amount": 269,
+      "total_amount": 3500,
+      "tax_breakdown": [
+        {
+          "tax_rate": 8,
+          "tax_type": 0,
+          "taxable_amount": 3062,
+          "tax_amount": 226
+        },
+        {
+          "tax_rate": 10,
+          "tax_type": 0,
+          "taxable_amount": 438,
+          "tax_amount": 43
+        }
+      ],
+      "payments": [
+        {
+          "method": 4,
+          "amount": 500
+        },
+        {
+          "method": 0,
+          "amount": 3000
+        }
+      ],
+      "tendered": 10000,
+      "change": 7000,
+      "footer": "またのご来店を\nお待ちしています\n",
+      "points_earned": 30,
+      "points_balance": 1250,
+      "receipt_url": "https://onlipos.com/r/abc",
+      "lines": [
+        {
+          "code": "2900000000018",
+          "name": "クロワッサン (温め) [店内]",
+          "quantity": 2,
+          "unit_price": 224,
+          "subtotal": 448,
+          "tax_rate": 10,
+          "weight_grams": null,
+          "original_unit_price": null,
+          "discount_reason": null
+        },
+        {
+          "code": "2900000000063",
+          "name": "食パン（1斤）",
+          "quantity": 1,
+          "unit_price": 300,
+          "subtotal": 300,
+          "tax_rate": 8,
+          "weight_grams": null,
+          "original_unit_price": 380,
+          "discount_reason": "夕方の値引き"
+        },
+        {
+          "code": "2900000000223",
+          "name": "牛こま切れ",
+          "quantity": 1,
+          "unit_price": 398,
+          "subtotal": 1393,
+          "tax_rate": 8,
+          "weight_grams": 350,
+          "original_unit_price": null,
+          "discount_reason": null
+        },
+        {
+          "code": "SET1",
+          "name": "モーニングセット",
+          "quantity": 3,
+          "unit_price": 500,
+          "subtotal": 1500,
+          "tax_rate": 8,
+          "weight_grams": null,
+          "original_unit_price": null,
+          "discount_reason": null
+        },
+        {
+          "code": "",
+          "name": "レジ袋",
+          "quantity": 1,
+          "unit_price": 5,
+          "subtotal": 5,
+          "tax_rate": 10,
+          "weight_grams": null,
+          "original_unit_price": 10,
+          "discount_reason": null
+        }
+      ]
+    },
+    "lines": [
+      {
+        "text": "見本ベーカリー 本店",
+        "align": 1,
+        "bold": true,
+        "size": 3,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "領 収 書",
+        "align": 1,
+        "bold": false,
+        "size": 1,
+        "qr": null
+      },
+      {
+        "text": "--------------------------------",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "日時: 2026-11-24 12:34:56",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "No: mihon-honten-100-00000128",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "登録番号: T1234567890123",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "卓 3",
+        "align": 0,
+        "bold": true,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "--------------------------------",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "2900000000018  クロワッサン (温め) [店内]",
+        "align": 0,
+        "bold": true,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "2 x ¥224  = ¥448",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "2900000000063  食パン（1斤） ※",
+        "align": 0,
+        "bold": true,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "1 x ¥380 → ¥300  = ¥300",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "[値引: 夕方の値引き]",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "2900000000223  牛こま切れ ※",
+        "align": 0,
+        "bold": true,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "350g (100gあたり¥398)  = ¥1,393",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "SET1  モーニングセット ※",
+        "align": 0,
+        "bold": true,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "3 x ¥500  = ¥1,500",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "レジ袋",
+        "align": 0,
+        "bold": true,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "1 x ¥10 → ¥5  = ¥5",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "[値引]",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "--------------------------------",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "まとめ買い  -¥100",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "常連  -¥46",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "税抜小計  ¥3,231",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "消費税  ¥269",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "合計  ¥3,500",
+        "align": 2,
+        "bold": true,
+        "size": 3,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "8%対象  ¥3,062 (内税 ¥226)",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "10%対象  ¥438 (内税 ¥43)",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "ポイント  ¥500",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "現金  ¥3,000",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "お預かり  ¥10,000",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "お釣り  ¥7,000",
+        "align": 2,
+        "bold": true,
+        "size": 1,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "--------------------------------",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "※は軽減税率の対象です",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "またのご来店を",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "お待ちしています",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "今回ポイント 30 / 残高 1250",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "ご利用ありがとうございます",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "電子レシート",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": "https://onlipos.com/r/abc"
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "返品用",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": "mihon-honten-100-00000128"
+      },
+      {
+        "text": "mihon-honten-100-00000128",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      }
+    ]
+  },
+  {
+    "name": "再印字・カード・外税・非課税・登録番号なし",
+    "reprint": true,
+    "document": {
+      "version": 1,
+      "kind": "sale",
+      "store_name": "見本ベーカリー 本店",
+      "receipt_number": "mihon-honten-100-00000128",
+      "issued_at": "2026-11-24T12:34:56+09:00",
+      "invoice_number": "",
+      "note": "",
+      "discounts": [],
+      "subtotal_ex_tax": 2000,
+      "tax_amount": 100,
+      "total_amount": 2100,
+      "tax_breakdown": [
+        {
+          "tax_rate": 0,
+          "tax_type": 2,
+          "taxable_amount": 1000,
+          "tax_amount": 0
+        },
+        {
+          "tax_rate": 10,
+          "tax_type": 1,
+          "taxable_amount": 1100,
+          "tax_amount": 100
+        }
+      ],
+      "payments": [
+        {
+          "method": 1,
+          "amount": 2100
+        }
+      ],
+      "tendered": null,
+      "change": null,
+      "footer": "",
+      "points_earned": null,
+      "points_balance": null,
+      "receipt_url": null,
+      "lines": [
+        {
+          "code": "A",
+          "name": "コピー用紙",
+          "quantity": 1,
+          "unit_price": 1000,
+          "subtotal": 1000,
+          "tax_rate": 10,
+          "weight_grams": null,
+          "original_unit_price": null,
+          "discount_reason": null
+        },
+        {
+          "code": "G",
+          "name": "ギフト券",
+          "quantity": 1,
+          "unit_price": 1000,
+          "subtotal": 1000,
+          "tax_rate": 0,
+          "weight_grams": null,
+          "original_unit_price": null,
+          "discount_reason": null
+        }
+      ]
+    },
+    "lines": [
+      {
+        "text": "見本ベーカリー 本店",
+        "align": 1,
+        "bold": true,
+        "size": 3,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "領 収 書",
+        "align": 1,
+        "bold": false,
+        "size": 1,
+        "qr": null
+      },
+      {
+        "text": "（再印字）",
+        "align": 1,
+        "bold": true,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "--------------------------------",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "日時: 2026-11-24 12:34:56",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "No: mihon-honten-100-00000128",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "--------------------------------",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "A  コピー用紙",
+        "align": 0,
+        "bold": true,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "1 x ¥1,000  = ¥1,000",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "G  ギフト券",
+        "align": 0,
+        "bold": true,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "1 x ¥1,000  = ¥1,000",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "--------------------------------",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "税抜小計  ¥2,000",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "消費税  ¥100",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "合計  ¥2,100",
+        "align": 2,
+        "bold": true,
+        "size": 3,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "非課税対象  ¥1,000",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "10%対象  ¥1,100 (外税 ¥100)",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "カード  ¥2,100",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "--------------------------------",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "ご利用ありがとうございます",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": "mihon-honten-100-00000128"
+      },
+      {
+        "text": "mihon-honten-100-00000128",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      }
+    ]
+  },
+  {
+    "name": "返品",
+    "reprint": false,
+    "document": {
+      "version": 1,
+      "kind": "refund",
+      "store_name": "見本ベーカリー 本店",
+      "receipt_number": "REFUND-mihon-honten-100-00000128-1",
+      "issued_at": "2026-11-25T09:00:00+09:00",
+      "invoice_number": "T1234567890123",
+      "original_receipt_number": "mihon-honten-100-00000128",
+      "original_issued_at": "2026-11-24T12:34:56+09:00",
+      "lines": [
+        {
+          "code": "2900000000018",
+          "name": "クロワッサン",
+          "quantity": 1,
+          "unit_price": 220,
+          "subtotal": 220,
+          "tax_rate": 8,
+          "weight_grams": null
+        }
+      ],
+      "total_amount": 220,
+      "tax_breakdown": [
+        {
+          "tax_rate": 8,
+          "tax_type": 0,
+          "taxable_amount": 220,
+          "tax_amount": 16
+        }
+      ],
+      "payments": [
+        {
+          "method": 0,
+          "amount": 220
+        }
+      ]
+    },
+    "lines": [
+      {
+        "text": "見本ベーカリー 本店",
+        "align": 1,
+        "bold": true,
+        "size": 3,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "返品レシート",
+        "align": 1,
+        "bold": false,
+        "size": 1,
+        "qr": null
+      },
+      {
+        "text": "--------------------------------",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "日時: 2026-11-25 09:00:00",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "No: REFUND-mihon-honten-100-00000128-1",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "登録番号: T1234567890123",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "元のレシート: mihon-honten-100-00000128",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "元の取引日: 2026-11-24",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "--------------------------------",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "2900000000018  クロワッサン ※",
+        "align": 0,
+        "bold": true,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "1 x ¥220  = ¥220",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "--------------------------------",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "返金合計  ¥220",
+        "align": 2,
+        "bold": true,
+        "size": 3,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "8%対象  ¥220 (内税 ¥16)",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "返金 現金  ¥220",
+        "align": 2,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 0,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "--------------------------------",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "※は軽減税率の対象です",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "ご利用ありがとうございます",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": "REFUND-mihon-honten-100-00000128-1"
+      },
+      {
+        "text": "REFUND-mihon-honten-100-00000128-1",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      }
+    ]
+  }
+]

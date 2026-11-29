@@ -68,12 +68,12 @@ class Api::V1::JournalsController < Api::V1::BaseController
       printed_at:     e.printed_at,
       pos_name:       e.pos_token.name,
       employee_name:  e.employee&.name,
-      amount:         e.payload["total_amount"] || e.payload["pickup_amount"]
+      amount:         e.payload["total_amount"] || e.payload["pickup_amount"] || e.payload["amount"]
     }
   end
 
   # 詳細表示用（サマリーに payload 全体を加えたもの）
   def entry_detail(e)
-    entry_summary(e).merge(payload: e.payload)
+    entry_summary(e).merge(payload: e.payload.except("receipt"), receipt: ReceiptDocument.for_entry(e))
   end
 end

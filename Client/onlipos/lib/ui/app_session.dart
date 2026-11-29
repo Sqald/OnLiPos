@@ -3,7 +3,7 @@
 library;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:onlipos/storage/secure_store.dart';
 import 'package:onlipos/sale/offline_sale_repository.dart';
 
 class AppSession extends ChangeNotifier {
@@ -22,7 +22,7 @@ class AppSession extends ChangeNotifier {
   /// 端末に保存した店舗名などを読み込む
   Future<void> loadStore() async {
     try {
-      const storage = FlutterSecureStorage();
+      const storage = SecureStore();
       storeName = await storage.read(key: 'StoreName');
     } catch (_) {
       // 読み込めなくても業務には影響しない

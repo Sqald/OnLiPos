@@ -2,7 +2,7 @@ import 'package:onlipos/api/pos_api_client.dart';
 
 /// レジ金に関するAPIクライアント。
 ///
-/// - 端末認証トークンと接続先URLは PosApiClient が `FlutterSecureStorage` から取得し、
+/// - 端末認証トークンと接続先URLは PosApiClient が `SecureStore` から取得し、
 ///   画面やログには表示しないことで漏えいリスクを抑えます。
 /// - サーバー側でPOSトークンの検証と店舗スコープの制御を行う前提で、
 ///   クライアントは必要最小限の情報（担当者ID・金種枚数・合計金額）のみ送信します。

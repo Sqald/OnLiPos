@@ -7,12 +7,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:onlipos/storage/secure_store.dart';
 import 'package:http/http.dart' as http;
 import 'package:onlipos/ui/app_session.dart';
 
 class PosApiClient {
-  static const _storage = FlutterSecureStorage();
+  static const _storage = SecureStore();
 
   /// 個別指定がない場合のタイムアウト。応答がないままレジ操作が固まるのを防ぐ
   static const defaultTimeout = Duration(seconds: 15);
@@ -21,7 +21,7 @@ class PosApiClient {
   /// サーバーは MIN_APP_VERSION より古い端末を拒否できる
   static const appVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '1.1.0',
+    defaultValue: '1.1.3',
   );
 
   static const noUrlMessage = '接続先URLが設定されていません';

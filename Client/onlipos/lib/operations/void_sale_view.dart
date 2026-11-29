@@ -19,7 +19,11 @@ class VoidSaleView extends StatefulWidget {
 class _VoidSaleViewState extends State<VoidSaleView> {
   Future<void> _void(Map<String, dynamic> sale, VoidCallback reload) async {
     final reason = await _askReason(sale);
-    if (reason == null || reason.isEmpty || !mounted) return;
+    if (reason == null || !mounted) return;
+    if (reason.isEmpty) {
+      showMessage(context, '取り消す理由を入力してください', MessageType.error);
+      return;
+    }
 
     final first = await showEmployeeAuthDialog(
       context,
@@ -33,6 +37,11 @@ class _VoidSaleViewState extends State<VoidSaleView> {
       permission: 'refund',
     );
     if (second == null || !mounted) return;
+    if (second.id == first.id) {
+      OperatorApprovals.clear('refund');
+      showMessage(context, '2人目は、別の人が確認してください', MessageType.error);
+      return;
+    }
 
     final result = await SaleExtrasApi.voidSale(
       saleId: sale['id'] as int,
@@ -52,7 +61,6 @@ class _VoidSaleViewState extends State<VoidSaleView> {
         title: Text('${yen(sale['total_amount'] as num?)} の会計を取り消す'),
         content: TextField(
           controller: controller,
-          autofocus: true,
           decoration: const InputDecoration(
             labelText: '取り消す理由',
             helperText: 'このあと2人の確認が必要です',

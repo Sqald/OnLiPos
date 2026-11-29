@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/ui/common.dart';
-import 'package:flutter/services.dart';
+import 'package:onlipos/ui/key_field.dart';
+import 'package:onlipos/ui/num_pad.dart';
 import 'package:onlipos/product/product.dart';
 
 /// 価格変更ダイアログ。定価/店舗売価のボタンと手動値引き入力欄を提供する。
@@ -8,7 +9,14 @@ import 'package:onlipos/product/product.dart';
 class PriceEditDialog extends StatefulWidget {
   final Product product;
 
-  const PriceEditDialog({super.key, required this.product});
+  /// いまの値段（店内飲食では店内の価格）
+  final int basePrice;
+
+  const PriceEditDialog({
+    super.key,
+    required this.product,
+    required this.basePrice,
+  });
 
   @override
   State<PriceEditDialog> createState() => _PriceEditDialogState();
@@ -24,7 +32,8 @@ class _PriceEditDialogState extends State<PriceEditDialog> {
   @override
   void initState() {
     super.initState();
-    _priceController.text = '${_product.price}';
+    _priceController.text = '${widget.basePrice}';
+    KeyInput.selectAll(_priceController);
   }
 
   @override
@@ -51,69 +60,88 @@ class _PriceEditDialogState extends State<PriceEditDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 700;
+    final choices = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          _product.name,
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
+        const SizedBox(height: 12),
+        if (_product.hasStorePrice) ...[
+          OutlinedButton(
+            onPressed: () => _select(_product.listPrice),
+            child: Text('基本価格 ${yen(_product.listPrice)} にする'),
+          ),
+          const SizedBox(height: 6),
+        ],
+        OutlinedButton(
+          onPressed: () => _select(widget.basePrice),
+          child: Text(
+            _product.hasStorePrice
+                ? 'この店舗の価格 ${yen(widget.basePrice)} にする'
+                : '元の値段 ${yen(widget.basePrice)} にする',
+          ),
+        ),
+        const Divider(height: 24),
+        CheckboxListTile(
+          value: _isManual,
+          onChanged: (v) => setState(() => _isManual = v ?? false),
+          title: const Text('金額を入力して変える'),
+          subtitle: const Text('会計のときに、値引きできる人の確認が必要です'),
+          controlAffinity: ListTileControlAffinity.leading,
+          contentPadding: EdgeInsets.zero,
+        ),
+        if (_isManual) ...[
+          KeyField(
+            controller: _priceController,
+            autofocus: true,
+            number: true,
+            maxLength: 8,
+            textAlign: TextAlign.right,
+            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+            decoration: const InputDecoration(
+              labelText: '新しい値段',
+              prefixText: '¥ ',
+            ),
+            onSubmitted: (_) => _applyManual(),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _reasonController,
+            decoration: const InputDecoration(labelText: '理由（例: 賞味期限値引き）'),
+          ),
+        ],
+      ],
+    );
+    final pad = NumPad(
+      controller: _priceController,
+      showDoubleZero: true,
+      maxLength: 8,
+      keyHeight: 50,
+    );
     return AlertDialog(
       title: const Text('値段を変える'),
       content: SizedBox(
-        width: 360,
+        width: _isManual && wide ? 620 : 360,
         child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                _product.name,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
+          child: !_isManual
+              ? choices
+              : wide
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(child: choices),
+                    const SizedBox(width: 18),
+                    SizedBox(width: 240, child: pad),
+                  ],
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [choices, const SizedBox(height: 10), pad],
                 ),
-              ),
-              const SizedBox(height: 12),
-              if (_product.hasStorePrice)
-                OutlinedButton(
-                  onPressed: () => _select(_product.listPrice),
-                  child: Text('基本価格 ${yen(_product.listPrice)} にする'),
-                ),
-              if (_product.hasStorePrice) const SizedBox(height: 6),
-              OutlinedButton(
-                onPressed: () => _select(_product.price),
-                child: Text(
-                  _product.hasStorePrice
-                      ? 'この店舗の価格 ${yen(_product.price)} にする'
-                      : '元の値段 ${yen(_product.price)} にする',
-                ),
-              ),
-              const Divider(height: 24),
-              CheckboxListTile(
-                value: _isManual,
-                onChanged: (v) => setState(() => _isManual = v ?? false),
-                title: const Text('金額を入力して変える'),
-                subtitle: const Text('会計のときに、値引きできる人の確認が必要です'),
-                controlAffinity: ListTileControlAffinity.leading,
-                contentPadding: EdgeInsets.zero,
-              ),
-              if (_isManual) ...[
-                TextField(
-                  controller: _priceController,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(
-                    labelText: '新しい値段',
-                    prefixText: '¥',
-                    border: OutlineInputBorder(),
-                  ),
-                  autofocus: true,
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _reasonController,
-                  decoration: const InputDecoration(
-                    labelText: '理由（例: 賞味期限値引き）',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ],
-          ),
         ),
       ),
       actions: [

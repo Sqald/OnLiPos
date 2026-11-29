@@ -2,14 +2,17 @@
 // ハードウェアバーコードスキャナからのキー入力をバッファリングして商品を検索・
 // カートに追加し、店舗モード（標準/飲食店/小売店）ごとにテーブル注文・保留・
 // クライアント→ホスト転送といった機能を切り替える。
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/ui/common.dart';
+import 'package:onlipos/ui/pad_field.dart';
+import 'package:onlipos/ui/scanner_buffer.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/ui/amount_dialog.dart';
 import 'package:onlipos/sale/cart_panel.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:onlipos/storage/secure_store.dart';
 import 'package:onlipos/login/operator_input_view.dart';
 import 'package:onlipos/product/catalog_service.dart';
 import 'package:onlipos/product/product.dart';
@@ -27,7 +30,7 @@ import 'package:onlipos/sale/table_order_api.dart';
 import 'package:onlipos/sale/hold_order_api.dart';
 import 'package:onlipos/sale/transfer_order_api.dart';
 import 'package:onlipos/product/product_lookup_api.dart';
-import 'package:onlipos/sale/escpos/lan_recipt_api.dart';
+import 'package:onlipos/receipt/receipt_printer.dart';
 import 'package:onlipos/sale/price_edit_dialog.dart';
 import 'package:onlipos/sale/weight_input_dialog.dart';
 
@@ -66,7 +69,8 @@ class _SaleScanViewState extends State<SaleScanView> {
   int _totalItems = 0;
   int _totalAmount = 0;
   int _totalTax = 0;
-  String _barcodeBuffer = '';
+  late final _scanner = ScannerBuffer(_onBarcodeScanned);
+  bool _holding = false;
   bool _isLoadingTable = false;
   String _posRole = 'standard'; // 'standard' | 'host' | 'client'
   // 自動値引き・税の端数処理の設定（読み込み完了までは値引きなしで計算する）
@@ -101,7 +105,7 @@ class _SaleScanViewState extends State<SaleScanView> {
   }
 
   Future<void> _loadPosRole() async {
-    const storage = FlutterSecureStorage();
+    const storage = SecureStore();
     final role = await storage.read(key: 'PosRole') ?? 'standard';
     if (mounted) setState(() => _posRole = role);
   }
@@ -412,7 +416,10 @@ class _SaleScanViewState extends State<SaleScanView> {
     if (item.isBundle) return;
     final result = await showDialog<({int price, String? reason})>(
       context: context,
-      builder: (ctx) => PriceEditDialog(product: item.product),
+      builder: (ctx) => PriceEditDialog(
+        product: item.product,
+        basePrice: item.product.basePrice(item.eatIn),
+      ),
     );
 
     if (result == null || !mounted) {
@@ -421,7 +428,9 @@ class _SaleScanViewState extends State<SaleScanView> {
     }
     setState(() {
       final newPrice = result.price;
-      final newOverride = newPrice == item.product.price ? null : newPrice;
+      final newOverride = newPrice == item.product.basePrice(item.eatIn)
+          ? null
+          : newPrice;
       item.overridePrice = newOverride;
       item.discountReason = newOverride != null ? result.reason : null;
       _calculateTotals();
@@ -573,15 +582,18 @@ class _SaleScanViewState extends State<SaleScanView> {
 
   // 現在のカートをサーバー（失敗時はローカル）に保留として保存し、保留票を印刷する
   Future<void> _holdCurrentOrder() async {
-    final details = _scannedItems.map((item) {
-      return {
-        'product_name': item.product.name,
-        'product_code': item.product.code,
-        'quantity': item.quantity,
-        'unit_price': item.price,
-        'subtotal': item.subtotal,
-      };
-    }).toList();
+    // 続けて押されても、同じ商品を2回保留しない
+    if (_holding) return;
+    _holding = true;
+    try {
+      await _saveHold();
+    } finally {
+      _holding = false;
+    }
+  }
+
+  Future<void> _saveHold() async {
+    final details = _pricing.quote(_scannedItems).receiptDetails;
 
     int holdNumber;
     try {
@@ -601,25 +613,30 @@ class _SaleScanViewState extends State<SaleScanView> {
       );
     }
 
-    try {
-      await ReceiptPrinter.printHoldSlip(
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    unawaited(
+      ReceiptPrinter.printHoldSlip(
         holdNumber: holdNumber,
         operatorName: widget.operatorName,
         totalAmount: _totalAmount,
         details: details,
-      );
-    } catch (_) {
-      // 印刷失敗は無視
-    }
+      ).then((result) {
+        if (result == PrintResult.failed && messenger.mounted) {
+          showMessageOn(
+            messenger,
+            '保留番号 $holdNumber で保留しました。保留票は印字できませんでした',
+            MessageType.warning,
+          );
+        }
+      }),
+    );
 
     setState(() {
       _scannedItems.clear();
       _calculateTotals();
     });
-
-    if (mounted) {
-      showMessage(context, '保留番号 $holdNumber で保留しました', MessageType.warning);
-    }
+    showMessage(context, '保留番号 $holdNumber で保留しました', MessageType.success);
     _focusNode.requestFocus();
   }
 
@@ -727,21 +744,8 @@ class _SaleScanViewState extends State<SaleScanView> {
 
   // ---- キーボードスキャン -------------------------------------------
 
-  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is KeyDownEvent) {
-      if (event.logicalKey == LogicalKeyboardKey.enter) {
-        if (_barcodeBuffer.isNotEmpty) {
-          _onBarcodeScanned(_barcodeBuffer);
-          _barcodeBuffer = '';
-        }
-        return KeyEventResult.handled;
-      } else if (event.character != null) {
-        _barcodeBuffer += event.character!;
-        return KeyEventResult.handled;
-      }
-    }
-    return KeyEventResult.ignored;
-  }
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) =>
+      _scanner.handle(event);
 
   // ---- UI ----------------------------------------------------------
 
@@ -950,7 +954,10 @@ class _SaleScanViewState extends State<SaleScanView> {
               quantity: item.quantity,
               removeOnMinus: item.quantity <= 1,
               onMinus: () => _decrementItem(index),
-              onPlus: () => _incrementItem(index),
+              // 量り売りは、量るたびに別の行として登録する
+              onPlus: item.weightGrams != null
+                  ? null
+                  : () => _incrementItem(index),
             ),
             SizedBox(
               width: 104,
@@ -1082,15 +1089,11 @@ class _HoldRecallDialogState extends State<_HoldRecallDialog> {
                       ),
                       const Divider(height: 24),
                     ],
-                    TextField(
+                    PadField(
                       controller: _controller,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      title: '保留番号',
                       autofocus: _holds.isEmpty,
-                      decoration: const InputDecoration(
-                        labelText: '保留番号',
-                        border: OutlineInputBorder(),
-                      ),
+                      decoration: const InputDecoration(labelText: '保留番号'),
                       style: const TextStyle(fontSize: 24),
                       onSubmitted: (_) => _confirm(),
                     ),

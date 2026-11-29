@@ -5,18 +5,21 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/ui/app_session.dart';
+import 'package:onlipos/ui/key_field.dart';
 import 'package:onlipos/ui/num_pad.dart';
 import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/ui/amount_dialog.dart';
-import 'package:flutter/services.dart';
+import 'package:onlipos/sale/customer_display.dart';
+import 'package:onlipos/storage/secure_store.dart';
 import 'package:onlipos/api/pos_api_client.dart';
 import 'package:onlipos/login/employee_auth_dialog.dart';
 import 'package:onlipos/product/catalog_service.dart';
 import 'package:onlipos/product/master_sync_api.dart';
 import 'package:onlipos/sale/cart_pricing.dart';
-import 'package:onlipos/sale/escpos/lan_recipt_api.dart';
+import 'package:onlipos/receipt/receipt_document.dart';
+import 'package:onlipos/receipt/receipt_printer.dart';
 import 'package:onlipos/sale/payment_terminal.dart';
 import 'package:onlipos/sale/sale_extras_api.dart';
 import 'package:onlipos/sale/sale_item.dart';
@@ -100,6 +103,7 @@ class _PaymentViewState extends State<PaymentView> {
   final List<PaymentEntry> _payments = [];
   final SentToApi _api = SentToApi();
   bool _isProcessing = false;
+  bool _busy = false;
   CustomerGenderKey? _customerGender;
   CustomerAgeGroupKey? _customerAgeGroup;
 
@@ -128,7 +132,16 @@ class _PaymentViewState extends State<PaymentView> {
 
   // 選択した支払い方法の金額入力ダイアログを開き、残金を上限として支払いを追加する
   Future<void> _addPayment(PaymentMethodType method) async {
-    if (_remainingAmount <= 0) return;
+    if (_busy || _remainingAmount <= 0) return;
+    setState(() => _busy = true);
+    try {
+      await _enterPayment(method);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _enterPayment(PaymentMethodType method) async {
     var max = _remainingAmount;
     if (method == PaymentMethodType.points ||
         method == PaymentMethodType.houseAccount) {
@@ -270,30 +283,14 @@ class _PaymentViewState extends State<PaymentView> {
     });
   }
 
-  Future<String?> _askText(String label) {
-    final controller = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(label),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
-        ),
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('やめる'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('確定'),
-          ),
-        ],
-      ),
-    );
-  }
+  // 番号を入力する（英字が要るときは、画面のキーボードに切り替える）
+  Future<String?> _askText(String label) => showNumberDialog(
+    context,
+    title: label,
+    okLabel: '確定',
+    maxLength: 40,
+    allowLetters: true,
+  );
 
   // 年齢確認・値引き承認。中止された場合は false
   Future<bool> _confirmRequirements() async {
@@ -333,16 +330,14 @@ class _PaymentViewState extends State<PaymentView> {
     return true;
   }
 
-  // 残りをすべて現金で支払い、そのままお預かり金の入力へ進む
+  // 残りをすべて現金で支払い、そのままお預かり金の入力へ進む。
+  // お預かりの入力をやめたときは、支払い方法を選ぶところに戻す
   Future<void> _payAllCash() async {
-    if (_remainingAmount > 0) {
-      setState(
-        () => _payments.add(
-          PaymentEntry(PaymentMethodType.cash, _remainingAmount),
-        ),
-      );
-    }
-    await _processPayment();
+    if (_busy || _remainingAmount <= 0) return;
+    final entry = PaymentEntry(PaymentMethodType.cash, _remainingAmount);
+    setState(() => _payments.add(entry));
+    final done = await _processPayment();
+    if (!done && mounted) setState(() => _payments.remove(entry));
   }
 
   void _removePayment(int index) {
@@ -351,11 +346,21 @@ class _PaymentViewState extends State<PaymentView> {
     });
   }
 
-  /// 会計を確定する。現金払いがあればお預かり金入力を挟み、
-  /// サーバーへ送信後にレシートを印刷する。
-  Future<void> _processPayment() async {
-    if (_remainingAmount != 0) return;
-    if (!await _confirmRequirements() || !mounted) return;
+  /// 会計を確定する。確定したら true。
+  /// 続けて押されても、確認の画面や会計の送信が重ならないようにする
+  Future<bool> _processPayment() async {
+    if (_busy || _remainingAmount != 0) return false;
+    setState(() => _busy = true);
+    try {
+      return await _finishSale();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 現金払いがあればお預かり金入力を挟み、サーバーへ送信後にレシートを印刷する。
+  Future<bool> _finishSale() async {
+    if (!await _confirmRequirements() || !mounted) return false;
 
     // 現金払いがある場合はお預かり金入力へ
     final cashPayment = _payments
@@ -375,14 +380,44 @@ class _PaymentViewState extends State<PaymentView> {
       );
 
       // お預かり金入力がキャンセルされた場合
-      if (result == null) return;
+      if (result == null || !mounted) return false;
       tenderedCash = result as int;
     }
 
     // API送信処理
     setState(() => _isProcessing = true);
+    final messenger = ScaffoldMessenger.of(context);
     try {
+      final storeName = await ReceiptPrinter.storeName();
+      final invoiceNumber =
+          await const SecureStore().read(key: 'InvoiceRegistrationNumber') ??
+          '';
+      final settings = await CatalogService.instance.settings();
+      ReceiptDocument localReceipt(String receiptNumber, DateTime issuedAt) =>
+          ReceiptDocuments.localSale(
+            storeName: storeName,
+            receiptNumber: receiptNumber,
+            issuedAt: issuedAt,
+            invoiceNumber: invoiceNumber,
+            quote: _quote,
+            discounts: [
+              ..._quote.promotions,
+              if (_quote.orderDiscount > 0)
+                (name: _orderDiscount!.reason, amount: _quote.orderDiscount),
+            ],
+            payments: [
+              for (final p in _payments)
+                (method: p.method.value, amount: p.amount),
+            ],
+            tendered: tenderedCash > 0 ? tenderedCash : null,
+            note: widget.extraInfo ?? '',
+            footer: settings['receipt_footer']?.toString() ?? '',
+          );
+
       final response = await _api.sendSale(
+        tenderedAmount: tenderedCash > 0 ? tenderedCash : null,
+        receiptNote: widget.extraInfo,
+        localReceipt: localReceipt,
         requestId: _requestId,
         totalAmount: _total,
         receiptNumber: "", // サーバー側で自動生成させるため空文字
@@ -418,51 +453,37 @@ class _PaymentViewState extends State<PaymentView> {
       // 値引きの承認は会計ごとに取り直す
       OperatorApprovals.clear('discount');
 
-      // レシートの印刷。プリンターの応答を待たずに、お釣りの表示へ進む
-      try {
-        final receiptNo = response['receipt_number'] ?? "UNKNOWN";
-        final paymentList = _payments
-            .map((p) => {'method': p.method.label, 'amount': p.amount})
-            .toList();
-
-        final settings = await CatalogService.instance.settings();
-        final printing = ReceiptPrinter().printReceipt(
-          receiptNumber: receiptNo,
-          totalAmount: _total,
-          subtotalExTax: _total - _quote.tax,
-          taxAmount: _quote.tax,
-          details: _quote.receiptDetails,
-          paymentMethods: paymentList,
-          change: tenderedCash > 0 ? tenderedCash - cashPayment : 0,
-          tenderedCash: tenderedCash,
-          extraInfo: widget.extraInfo,
-          taxBreakdown: _quote.taxBreakdown,
-          discounts: [
-            ..._quote.promotions,
-            if (_quote.orderDiscount > 0)
-              (name: _orderDiscount!.reason, amount: _quote.orderDiscount),
-          ],
-          receiptUrl: response['receipt_url'] as String?,
-          footer: [
-            settings['receipt_footer']?.toString() ?? '',
-            if (response['points_balance'] != null)
-              '今回ポイント ${response['points_earned']} / 残高 ${response['points_balance']}',
-          ].where((line) => line.isNotEmpty).join('\n'),
-        );
-        unawaited(
-          printing.catchError((Object e) => debugPrint('Printing failed: $e')),
-        );
-      } catch (e) {
-        debugPrint("Printing failed: $e");
-      }
+      // レシートの印刷。プリンターの応答を待たずに、お釣りの表示へ進む。
+      // 印字できなかったときは、あとからお知らせする
+      final document =
+          response['receipt'] as ReceiptDocument? ??
+          localReceipt('${response['receipt_number'] ?? ''}', DateTime.now());
+      unawaited(
+        ReceiptPrinter.printReceipt(document, drawer: cashPayment > 0).then((
+          result,
+        ) {
+          if (result == PrintResult.failed && messenger.mounted) {
+            showMessageOn(
+              messenger,
+              'レシートを印字できませんでした（会計は登録済みです）。「ジャーナル」から印字できます',
+              MessageType.error,
+            );
+          }
+        }),
+      );
 
       if (mounted) {
         final isOffline = response['offline'] == true;
         AppSession.instance.refreshCounts();
         final change = tenderedCash > 0 ? tenderedCash - cashPayment : 0;
+        CustomerDisplay.thanks(
+          total: _total,
+          paid: tenderedCash > 0 ? tenderedCash : null,
+          change: change,
+        );
         if (change > 0) {
           await _showChange(tenderedCash, change);
-          if (!mounted) return;
+          if (!mounted) return true;
         }
         showMessage(
           context,
@@ -472,6 +493,7 @@ class _PaymentViewState extends State<PaymentView> {
         // 直前の画面（スキャン画面等）に戻り、完了フラグ(true)を渡す
         Navigator.of(context).pop(true);
       }
+      return true;
     } on SaleRejectedException catch (e) {
       if (e.code == 'discount_approval_required') {
         OperatorApprovals.clear('discount');
@@ -486,6 +508,7 @@ class _PaymentViewState extends State<PaymentView> {
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
+    return false;
   }
 
   // 税率・価格がサーバーと異なる場合: 商品マスタを同期し、カートを新しい価格で作り直してもらう
@@ -506,9 +529,9 @@ class _PaymentViewState extends State<PaymentView> {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: _payments.isEmpty && !_isProcessing,
+      canPop: _payments.isEmpty && !_busy,
       onPopInvokedWithResult: (didPop, _) async {
-        if (didPop || _isProcessing) return;
+        if (didPop || _busy) return;
         final navigator = Navigator.of(context);
         final ok = await confirm(
           context,
@@ -686,9 +709,7 @@ class _PaymentViewState extends State<PaymentView> {
                           Icons.delete_outline,
                           color: AppColors.danger,
                         ),
-                        onPressed: _isProcessing
-                            ? null
-                            : () => _removePayment(index),
+                        onPressed: _busy ? null : () => _removePayment(index),
                       ),
                     ],
                   ),
@@ -702,7 +723,7 @@ class _PaymentViewState extends State<PaymentView> {
 
   Widget _optionButton(IconData icon, String label, VoidCallback onTap) =>
       OutlinedButton.icon(
-        onPressed: _isProcessing ? null : onTap,
+        onPressed: _busy ? null : onTap,
         icon: Icon(icon, size: 20),
         label: Text(label),
         style: OutlinedButton.styleFrom(
@@ -757,7 +778,7 @@ class _PaymentViewState extends State<PaymentView> {
           SizedBox(
             height: 72,
             child: ElevatedButton.icon(
-              onPressed: _isProcessing ? null : _payAllCash,
+              onPressed: _busy ? null : _payAllCash,
               icon: const Icon(Icons.payments, size: 28),
               label: Text(
                 _payments.isEmpty ? '現金でお会計' : '残りを現金でお会計',
@@ -778,7 +799,7 @@ class _PaymentViewState extends State<PaymentView> {
             children: [
               for (final method in PaymentMethodType.values)
                 OutlinedButton.icon(
-                  onPressed: _isProcessing ? null : () => _addPayment(method),
+                  onPressed: _busy ? null : () => _addPayment(method),
                   icon: Icon(method.icon),
                   label: Text(
                     method == PaymentMethodType.cash ? '現金（一部）' : method.label,
@@ -801,9 +822,7 @@ class _PaymentViewState extends State<PaymentView> {
       width: double.infinity,
       height: 76,
       child: ElevatedButton.icon(
-        onPressed: (_remainingAmount == 0 && !_isProcessing)
-            ? _processPayment
-            : null,
+        onPressed: (_remainingAmount == 0 && !_busy) ? _processPayment : null,
         style: ElevatedButton.styleFrom(backgroundColor: AppColors.success),
         icon: _isProcessing
             ? const SizedBox.square(
@@ -883,6 +902,7 @@ class _OrderDiscountDialogState extends State<_OrderDiscountDialog> {
   final _value = TextEditingController();
   final _reason = TextEditingController();
   String _type = 'amount';
+  String? _error;
 
   @override
   void dispose() {
@@ -893,7 +913,12 @@ class _OrderDiscountDialogState extends State<_OrderDiscountDialog> {
 
   void _confirm() {
     final value = int.tryParse(_value.text) ?? 0;
-    if (value <= 0 || (_type == 'percent' && value > 100)) return;
+    if (value <= 0 || (_type == 'percent' && value > 100)) {
+      setState(
+        () => _error = _type == 'percent' ? '1〜100 で入力してください' : '金額を入力してください',
+      );
+      return;
+    }
     Navigator.of(context).pop(
       OrderDiscount(
         type: _type,
@@ -905,35 +930,66 @@ class _OrderDiscountDialogState extends State<_OrderDiscountDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final fields = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(value: 'amount', label: Text('金額')),
+            ButtonSegment(value: 'percent', label: Text('%')),
+          ],
+          selected: {_type},
+          onSelectionChanged: (v) => setState(() {
+            _type = v.first;
+            _error = null;
+          }),
+        ),
+        const SizedBox(height: 14),
+        KeyField(
+          controller: _value,
+          autofocus: true,
+          number: true,
+          maxLength: 8,
+          textAlign: TextAlign.right,
+          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+          decoration: InputDecoration(
+            labelText: _type == 'amount' ? '割引額（円）' : '割引率（%）',
+            errorText: _error,
+          ),
+          onSubmitted: (_) => _confirm(),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _reason,
+          decoration: const InputDecoration(labelText: '理由（なくても可）'),
+        ),
+      ],
+    );
+    final pad = NumPad(
+      controller: _value,
+      showDoubleZero: true,
+      maxLength: 8,
+      keyHeight: 46,
+    );
     return AlertDialog(
       title: const Text('合計から割引'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'amount', label: Text('金額')),
-              ButtonSegment(value: 'percent', label: Text('%')),
-            ],
-            selected: {_type},
-            onSelectionChanged: (v) => setState(() => _type = v.first),
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _value,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: InputDecoration(
-              labelText: _type == 'amount' ? '割引額（円）' : '割引率（%）',
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _reason,
-            decoration: const InputDecoration(labelText: '理由（なくても可）'),
-          ),
-        ],
+      scrollable: true,
+      content: SizedBox(
+        width: 560,
+        child: MediaQuery.sizeOf(context).width < 640
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [fields, const SizedBox(height: 10), pad],
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: fields),
+                  const SizedBox(width: 18),
+                  SizedBox(width: 240, child: pad),
+                ],
+              ),
       ),
       actions: [
         OutlinedButton(
@@ -1022,11 +1078,11 @@ class _CashTenderViewState extends State<CashTenderView> {
           bold: true,
         ),
         const SizedBox(height: 12),
-        TextField(
+        KeyField(
           controller: _controller,
-          keyboardType: TextInputType.none,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           autofocus: true,
+          number: true,
+          maxLength: 9,
           textAlign: TextAlign.right,
           decoration: const InputDecoration(
             labelText: 'お預かり',

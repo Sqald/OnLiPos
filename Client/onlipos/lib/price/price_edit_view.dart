@@ -5,6 +5,8 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/ui/common.dart';
+import 'package:onlipos/ui/key_field.dart';
+import 'package:onlipos/ui/num_pad.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/login/operator_sign_in_panel.dart';
@@ -59,6 +61,7 @@ class _PriceEditViewState extends State<PriceEditView> {
       lastId: lastId,
     );
 
+    if (!mounted) return;
     setState(() => _listLoading = false);
 
     if (result['success'] == true) {
@@ -260,6 +263,7 @@ class _PriceEditDialogState extends State<_PriceEditDialog> {
     _mode = storePrice != null ? 'store' : 'list';
     if (storePrice != null) {
       _amountController.text = storePrice.toString();
+      KeyInput.selectAll(_amountController);
     }
   }
 
@@ -274,6 +278,7 @@ class _PriceEditDialogState extends State<_PriceEditDialog> {
     final listPrice = (widget.product['list_price'] as num?)?.toInt() ?? 0;
     return AlertDialog(
       title: Text(widget.product['name'] as String? ?? ''),
+      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -304,15 +309,25 @@ class _PriceEditDialogState extends State<_PriceEditDialog> {
           ),
           if (_mode == 'store') ...[
             const SizedBox(height: 8),
-            TextField(
+            KeyField(
               controller: _amountController,
-              keyboardType: TextInputType.number,
               autofocus: true,
+              number: true,
+              maxLength: 8,
+              textAlign: TextAlign.right,
+              style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
               decoration: const InputDecoration(
                 labelText: '金額（円）',
-                border: OutlineInputBorder(),
                 prefixText: '¥ ',
               ),
+              onSubmitted: (_) => _save(),
+            ),
+            const SizedBox(height: 8),
+            NumPad(
+              controller: _amountController,
+              showDoubleZero: true,
+              maxLength: 8,
+              keyHeight: 46,
             ),
           ],
         ],

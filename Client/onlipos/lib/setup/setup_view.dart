@@ -5,6 +5,9 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:onlipos/api/pos_api_client.dart';
+import 'package:onlipos/sale/offline_sale_repository.dart';
+import 'package:onlipos/sale/send_to_api.dart';
 import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/app_header.dart';
 
@@ -66,6 +69,35 @@ class _SetupPageState extends State<SetupPage> {
     );
   }
 
+  // 別の端末として登録し直す前に、残っている会計を送る。
+  // 残したまま登録し直すと、別の店舗や端末の会計として送られてしまうため
+  Future<bool> _confirmUnsentSales() async {
+    final repository = OfflineSaleRepository();
+    if (await repository.getPendingCount() > 0) {
+      await SentToApi().drainOfflineQueue();
+    }
+    final pending = await repository.getPendingCount();
+    if (!mounted) return false;
+    if (pending > 0) {
+      showMessage(
+        context,
+        '未送信の会計が$pending件あります。通信できる状態で送信が終わってから、登録し直してください',
+        MessageType.error,
+      );
+      return false;
+    }
+    final failed = await repository.getFailedCount();
+    if (!mounted) return false;
+    if (failed == 0) return true;
+    return confirm(
+      context,
+      title: '送信できなかった会計が$failed件残っています',
+      message: 'このまま登録し直すと、正しい店舗に送れなくなることがあります。管理者に確認してから続けてください。',
+      okLabel: '確認済みなので続ける',
+      danger: true,
+    );
+  }
+
   // 入力内容で端末の認証を行い、成功したら設定・商品データの取得へ進む
   Future<void> _submit() async {
     final fields = [
@@ -83,22 +115,21 @@ class _SetupPageState extends State<SetupPage> {
     if (!mounted) return;
     setState(() => _isLoading = true);
     try {
-      final ok = await SetupApi().posLogin(
+      if (!await _confirmUnsentSales()) return;
+      final error = await SetupApi().posLogin(
         url: _accessUrlController.text.trim(),
         userLogin: _userLoginController.text.trim(),
         storeName: _storeAsciiNameController.text.trim(),
         posName: _posTokenAsciiNameController.text.trim(),
-        posPassword: _posTokenPasswordController.text,
+        posPassword: _posTokenPasswordController.text.trim(),
       );
       if (!mounted) return;
-      if (ok != true) {
-        showMessage(
-          context,
-          'ログインできませんでした。IDとパスワード、パスワードの期限を確認してください',
-          MessageType.error,
-        );
+      if (error != null) {
+        showMessage(context, error, MessageType.error);
         return;
       }
+      // 以前の端末での担当者の認証は使えない
+      OperatorApprovals.clear();
       showMessage(context, '端末を登録しました', MessageType.success);
       await Navigator.of(context)
           .push(MaterialPageRoute(builder: (_) => const ProvisioningPage()));

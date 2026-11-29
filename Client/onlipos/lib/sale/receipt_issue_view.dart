@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/ui/common.dart';
+import 'package:onlipos/ui/key_field.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/refund/qr_scan_receipt_view.dart';
 import 'package:onlipos/refund/refund_api.dart';
-import 'package:onlipos/sale/escpos/lan_recipt_api.dart';
+import 'package:onlipos/receipt/receipt_printer.dart';
 import 'package:onlipos/sale/send_to_api.dart';
 
 /// 領収書発行画面。
@@ -98,11 +99,16 @@ class _ReceiptIssueViewState extends State<ReceiptIssueView> {
       if (result['success'] == true) {
         final reissue = result['reissue'] == true;
         final receipt = result['receipt'] as Map<String, dynamic>;
-        await ReceiptPrinter.printFormalReceipt(
+        final printed = await ReceiptPrinter.printFormalReceipt(
           receipt: receipt,
           reissue: reissue,
         );
         if (!mounted) return;
+        if (!printed.ok) {
+          // 発行は記録済みなので、もう一度押すと「再発行」として印字される
+          _showMessage('領収書を印字できませんでした。${printed.problem}', error: true);
+          return;
+        }
         _showMessage(reissue ? '領収書を再発行しました' : '領収書を発行しました');
         Navigator.of(context).pop();
       } else {
@@ -155,11 +161,15 @@ class _ReceiptIssueViewState extends State<ReceiptIssueView> {
         Row(
           children: [
             Expanded(
-              child: TextField(
+              child: KeyField(
                 controller: _receiptNumberController,
+                autofocus: true,
+                digitsOnly: false,
+                allowKeyboard: true,
+                maxLength: 120,
                 decoration: const InputDecoration(
                   labelText: 'レシート番号',
-                  border: OutlineInputBorder(),
+                  hintText: 'レシートのQRを読み取れます',
                 ),
                 onSubmitted: (_) => _search(),
               ),
@@ -204,7 +214,7 @@ class _ReceiptIssueViewState extends State<ReceiptIssueView> {
                 Text('レシート番号 ${sale['receipt_number']}'),
                 const SizedBox(height: 4),
                 Text(
-                  '日時: ${sale['created_at']?.toString().substring(0, 19).replaceFirst('T', ' ') ?? ''}',
+                  '日時: ${DateTime.tryParse('${sale['created_at']}')?.toLocal().toString().split('.').first ?? ''}',
                 ),
                 const SizedBox(height: 8),
                 Text(
