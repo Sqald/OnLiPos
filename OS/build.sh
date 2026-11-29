@@ -65,7 +65,8 @@ cp "$CLIENT_DEB" "$ROOTFS/tmp/onlipos-client.deb"
 in_root apt-get install -y -q /tmp/onlipos-client.deb
 rm "$ROOTFS/tmp/onlipos-client.deb"
 # 足りないライブラリがあれば、ここで止める
-if in_root sh -c 'ldd /opt/onlipos/onlipos /opt/onlipos/lib/*.so' | grep 'not found'; then
+# （libdartjni.so は Android 用で、Linux では読み込まれない）
+if in_root sh -c 'export LD_LIBRARY_PATH=/opt/onlipos/lib; for f in /opt/onlipos/onlipos /opt/onlipos/lib/*.so; do case "$f" in */libdartjni.so) continue ;; esac; ldd "$f"; done' | grep 'not found'; then
   echo "OnLiPos Client に必要なライブラリが足りません" >&2; exit 1
 fi
 endstep
