@@ -5,7 +5,7 @@ class ReceiptDocumentApiTest < ActionDispatch::IntegrationTest
   setup do
     @user = User.create!(
       login_name: "receipttest", email: "receipttest@example.com", password: "Password1!", password_confirmation: "Password1!",
-      first_name: "太郎", last_name: "記録", user_type: :individual, terms_of_service: "1", confirmed_at: Time.current
+      first_name: "太郎", last_name: "記録", user_type: :individual, confirmed_at: Time.current
     )
     @user.update!(receipt_footer: "またのご来店を\nお待ちしています", digital_receipt_enabled: true)
     @store = @user.stores.create!(name: "記録店", ascii_name: "recstore")
