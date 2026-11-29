@@ -11,6 +11,6 @@
         form_with(model: a, url: dashboard_attendance_path(a), method: :patch, scope: :attendance, class: "attendance-form") { |f| safe_join([
           f.label(:clock_in_at, "出勤", for: "in_#{a.id}"), f.datetime_local_field(:clock_in_at, id: "in_#{a.id}"), f.label(:clock_out_at, "退勤", for: "out_#{a.id}"), f.datetime_local_field(:clock_out_at, id: "out_#{a.id}"),
           f.label(:break_minutes, "休憩（分）", for: "break_#{a.id}"), f.number_field(:break_minutes, min: 0, id: "break_#{a.id}"), f.submit("保存", class: "btn btn-sm btn-primary") ]) } ])) : ""
-      [ a.employee.name, a.store.name, "#{datetime(a.clock_in_at)} 〜 #{a.clock_out_at ? datetime(a.clock_out_at) : ""} / 休憩#{a.break_minutes.to_i}分",
+      [ a.sent_to_emspfmc? ? safe_join([ a.employee.name, badge("EMSPFMC 送信済み") ], " ") : a.employee.name, a.store.name, "#{datetime(a.clock_in_at)} 〜 #{a.clock_out_at ? datetime(a.clock_out_at) : ""} / 休憩#{a.break_minutes.to_i}分",
         a.worked_minutes ? "#{a.worked_minutes / 60}時間#{a.worked_minutes % 60}分" : badge("勤務中", :warning), a.corrected_by_name.presence || "-", edit ] }, empty: "この期間の打刻はありません。") %>
 <div class="pagination-wrapper"><%= paginate @attendances %></div>

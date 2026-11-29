@@ -4,6 +4,8 @@ class Employee < ApplicationRecord
   include Auditable
   MAX_FAILED_ATTEMPTS = 10
   UNLOCK_IN = 1.hour
+  DISABLED_MANUALLY = "manual".freeze
+  DISABLED_BY_EMSPFMC = "emspfmc".freeze
 
   # 付与可能な権限の一覧（キー => 表示名）
   PERMISSION_CATALOG = {
@@ -35,13 +37,33 @@ class Employee < ApplicationRecord
   validates :code, presence: true, uniqueness: { scope: :user_id }, length: { in: 1..12 }
   validates :pin, format: { with: /\A\d{4,6}\z/ }, allow_nil: true
 
+  scope :enabled, -> { where(disabled_at: nil) }
+
+  # 利用停止中（管理画面で停止、または EMSPFMC で休職・退職）。POS でのログイン・承認・打刻ができない
+  def disabled? = disabled_at.present?
+  def linked_to_emspfmc? = emspfmc_person_id.present?
+
+  # 管理画面の「利用を停止する」チェックボックス
+  def disabled = disabled?
+  def disabled=(value)
+    if ActiveModel::Type::Boolean.new.cast(value)
+      self.disabled_at ||= Time.current
+      self.disabled_reason ||= DISABLED_MANUALLY
+    else
+      self.disabled_at = nil
+      self.disabled_reason = nil
+    end
+  end
+
   # 指定した権限キーを持っているかを判定する
   def permitted?(key)
     employee_permissions.exists?(permission: key.to_s)
   end
 
-  # 指定店舗を操作できるか（全店舗権限、または所属店舗であること）
+  # 指定店舗を操作できるか（利用停止中でなく、全店舗権限、または所属店舗であること）
   def can_access_store?(store)
+    return false if disabled?
+
     is_all_stores || stores.exists?(store.id)
   end
 

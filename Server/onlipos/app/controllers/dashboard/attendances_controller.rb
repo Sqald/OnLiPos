@@ -23,7 +23,10 @@ class Dashboard::AttendancesController < Dashboard::BaseController
     changes = attendance.changes.except("corrected_by_name")
     if attendance.save
       AuditLog.record("update", target: attendance, details: changes.merge("従業員" => attendance.employee.name))
-      redirect_back fallback_location: dashboard_attendances_path, notice: "修正しました。", status: :see_other
+      notice = "修正しました。"
+      notice += "この勤怠は EMSPFMC へ送信済みのため、EMSPFMC 側でも打刻の修正申請をしてください。" if attendance.sent_to_emspfmc? && changes.except("break_minutes").any?
+      EmspfmcIntegration.after_punch(current_account)
+      redirect_back fallback_location: dashboard_attendances_path, notice: notice, status: :see_other
     else
       redirect_back fallback_location: dashboard_attendances_path, alert: attendance.errors.full_messages.join("、"), status: :see_other
     end

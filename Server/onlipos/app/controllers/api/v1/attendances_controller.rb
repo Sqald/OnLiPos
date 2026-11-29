@@ -13,6 +13,7 @@ class Api::V1::AttendancesController < Api::V1::BaseController
     return unless employee
 
     attendance = Attendance.punch!(params[:punch].to_s, employee: employee, store: @current_pos.store, pos_token: @current_pos)
+    EmspfmcIntegration.after_punch(@current_pos.store.user)
     render json: { success: true, employee_name: employee.name, punch: params[:punch], clock_in_at: attendance.clock_in_at, clock_out_at: attendance.clock_out_at,
                    break_minutes: attendance.break_minutes, worked_minutes: attendance.worked_minutes }, status: :created
   rescue Attendance::Error => e

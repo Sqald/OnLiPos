@@ -50,7 +50,8 @@ module NavigationHelper
       nav_group(:integrations, "会計ソフト・連携", :plug, [
         nav("会計ソフト出力", dashboard_accounting_export_path, "accounting_exports", keywords: "仕訳 freee 弥生 CSV"),
         (nav("APIキー", dashboard_api_keys_path, "api_keys", keywords: "外部連携") if role_at_least?(:owner)),
-        (nav("Webhook", dashboard_webhooks_path, "webhooks", keywords: "通知 外部連携") if role_at_least?(:owner))
+        (nav("Webhook", dashboard_webhooks_path, "webhooks", keywords: "通知 外部連携") if role_at_least?(:owner)),
+        (nav("EMSPFMC 連携", dashboard_emspfmc_integration_path, "emspfmc_integrations", keywords: "企業総合管理 人事 従業員 勤怠 外部連携") if role_at_least?(:owner))
       ]),
       nav_group(:settings, "設定", :gear, [
         (nav("お店の基本設定", dashboard_account_settings_path, "account_settings", keywords: "インボイス 登録番号 レシート ポイント") if role_at_least?(:manager)),

@@ -40,10 +40,16 @@ class Attendance < ApplicationRecord
     raise Error, "すでに出勤済みです"
   end
 
+  # 休憩を終える。開始・終了の時刻も残す（EMSPFMC へ打刻として送るため）
   def end_break!
-    minutes = ((Time.current - break_started_at) / 60).floor
-    update!(break_minutes: break_minutes + minutes, break_started_at: nil)
+    now = Time.current
+    minutes = ((now - break_started_at) / 60).floor
+    update!(break_minutes: break_minutes + minutes, break_started_at: nil,
+            breaks: breaks + [ { "start" => break_started_at.iso8601, "end" => now.iso8601 } ])
   end
+
+  # EMSPFMC へ送った打刻があるか（送ったあとの修正は EMSPFMC 側で直す必要がある）
+  def sent_to_emspfmc? = emspfmc_sent.any?
 
   def worked_minutes
     return nil unless clock_out_at

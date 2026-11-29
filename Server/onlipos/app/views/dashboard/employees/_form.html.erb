@@ -10,7 +10,16 @@
       <div class="field"><label for="employee_pin_confirmation">PIN（確認のためもう一度）</label><%= f.password_field :pin_confirmation, inputmode: "numeric", autocomplete: "new-password" %></div>
     </div>
     <p class="field-hint">PINがない従業員は、レジ開設・返品・値引きなど、本人確認が必要な操作ができません。</p>
+    <div class="field"><label><%= f.check_box :disabled %> 利用を停止する</label><p class="field-hint">停止中の従業員は、レジでのログイン・承認・打刻ができません。売上などの記録は残ります。<% if employee.disabled_reason == Employee::DISABLED_BY_EMSPFMC %>（EMSPFMC で休職・退職になったため停止しています。復職すると自動で戻ります）<% end %></p></div>
   </fieldset>
+
+  <% if employee.linked_to_emspfmc? || EmspfmcIntegration.exists?(user: current_account) %>
+    <fieldset class="form-section">
+      <legend>EMSPFMC 連携</legend>
+      <div class="field"><label for="employee_emspfmc_username">EMSPFMC のユーザー名</label><%= f.text_field :emspfmc_username, maxlength: 64, readonly: employee.linked_to_emspfmc? %>
+        <p class="field-hint"><% if employee.linked_to_emspfmc? %>EMSPFMC から取り込んだ従業員です。名前と在籍状況は EMSPFMC に合わせて更新されます。<% else %>入力すると、この人の打刻を EMSPFMC の勤怠へ送ります。<% end %></p></div>
+    </fieldset>
+  <% end %>
 
   <fieldset class="form-section">
     <legend>働く店舗</legend>

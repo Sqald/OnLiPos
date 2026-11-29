@@ -6,7 +6,7 @@ class Dashboard::EmployeesController < Dashboard::BaseController
 
   # 自ユーザー配下の従業員一覧
   def index
-    @employees = current_account.employees
+    @employees = current_account.employees.order(Arel.sql("disabled_at IS NOT NULL"), :code)
   end
 
   # 新規登録フォーム
@@ -65,7 +65,10 @@ class Dashboard::EmployeesController < Dashboard::BaseController
   end
 
   def employee_params
-    p = params.require(:employee).permit(:code, :name, :pin, :pin_confirmation, :is_all_stores, store_ids: [])
+    p = params.require(:employee).permit(:code, :name, :pin, :pin_confirmation, :is_all_stores, :disabled, :emspfmc_username, store_ids: [])
+    # EMSPFMC から取り込んだ従業員のユーザー名は EMSPFMC が原本
+    p.delete(:emspfmc_username) if @employee&.linked_to_emspfmc?
+    p[:emspfmc_username] = p[:emspfmc_username].presence&.strip if p.key?(:emspfmc_username)
     # 空文字の場合は nil に変換（PINなし従業員として登録）
     p[:pin] = nil if p[:pin].blank?
     p[:pin_confirmation] = nil if p[:pin_confirmation].blank?
