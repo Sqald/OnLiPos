@@ -20,9 +20,14 @@ vars_src=/usr/share/OVMF/OVMF_VARS_4M.fd
 cp "$vars_src" "$work/vars.fd"
 qemu-img create -f qcow2 "$work/disk.qcow2" 32G >/dev/null
 
+# TPM（swtpm）は QEMU が終わると一緒に終わるので、起動のたびに立ち上げる（中身は同じ場所に残る）
 mkdir -p "$work/tpm"
-swtpm socket --tpm2 --tpmstate dir="$work/tpm" --ctrl type=unixio,path="$work/tpm.sock" --daemon
-sleep 1
+start_tpm() {
+  rm -f "$work/tpm.sock"
+  swtpm socket --tpm2 --tpmstate dir="$work/tpm" --ctrl type=unixio,path="$work/tpm.sock" --daemon
+  for _ in $(seq 1 20); do [ -S "$work/tpm.sock" ] && return; sleep 0.2; done
+  echo "swtpm を起動できません" >&2; exit 1
+}
 
 accel=(-machine q35 -m 4096 -smp 2)
 [ -w /dev/kvm ] && accel+=(-enable-kvm -cpu host)
@@ -45,12 +50,13 @@ run() {  # run <名前> <待つ秒数...> -- <QEMU の追加引数>
   local waits=()
   while [ "$1" != "--" ]; do waits+=("$1"); shift; done; shift
   rm -f "$work/mon.sock"
+  start_tpm
   qemu-system-x86_64 "${common[@]}" -monitor unix:"$work/mon.sock",server,nowait \
     -serial file:"$out/$name-serial.log" "$@" &
   local pid=$! elapsed=0
   for w in "${waits[@]}"; do
     sleep $((w - elapsed)); elapsed=$w
-    kill -0 $pid 2>/dev/null || break
+    kill -0 $pid 2>/dev/null || { echo "$name: QEMU が途中で終わりました" >&2; exit 1; }
     shot "$name-${w}s"
   done
   echo quit | socat - UNIX-CONNECT:"$work/mon.sock" >/dev/null 2>&1 || true
@@ -58,11 +64,12 @@ run() {  # run <名前> <待つ秒数...> -- <QEMU の追加引数>
 }
 
 echo "== 1. live"
-run live 8 30 60 120 -- -cdrom "$iso"
+run live 8 14 30 60 120 -- -cdrom "$iso"
 
 echo "== 2. install"
 xorriso -osirrox on -indev "$iso" -extract /live/vmlinuz "$work/vmlinuz" -extract /live/initrd.img "$work/initrd.img" 2>/dev/null
 rm -f "$work/mon.sock"
+start_tpm
 qemu-system-x86_64 "${common[@]}" -monitor unix:"$work/mon.sock",server,nowait -serial file:"$out/install-serial.log" \
   -cdrom "$iso" -kernel "$work/vmlinuz" -initrd "$work/initrd.img" \
   -append "boot=live console=ttyS0 loglevel=4 onliposos.mode=install onliposos.autoinstall=/dev/vda" &
@@ -77,8 +84,11 @@ if kill -0 $pid 2>/dev/null; then
   echo "インストールが20分で終わりませんでした" >&2; exit 1
 fi
 wait $pid || true
+if ! grep -q "インストールが終わりました" "$out/install-serial.log"; then
+  echo "インストールに失敗しました（install-serial.log を確認）" >&2; exit 1
+fi
 
 echo "== 3. disk"
-run disk 20 45 90 150 --
+run disk 6 12 20 45 90 150 --
 
 ls -la "$out"
