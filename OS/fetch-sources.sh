@@ -33,7 +33,8 @@ while IFS=$'\t' read -r src ver; do
     curl -fsS -o "$dir/$name" "$api/file/$hash" || ok=0
   done < <(jq -r '.result[].hash as $h | [$h, .fileinfo[$h][0].name] | @tsv' <<<"$json")
   if [ "$ok" = 1 ]; then touch "$dir/.done"; else failed=$((failed + 1)); fi
-done < <(grep -v '^#' "$list" | awk -F'\t' 'NF >= 4 { print $3 "\t" $4 }' | sort -u)
+done < <(grep -v '^#' "$list" | awk -F'\t' 'NF >= 4 { print $3 "\t" $4 }' | sort -u \
+  | grep -v '^onlipos-client'$'\t')  # OnLiPos Client は Debian のものではない（ソースは OnLiPos のリポジトリ）
 
 if [ "$failed" -gt 0 ]; then
   echo "$failed 件のソースを取れませんでした（もう一度実行すると続きから取ります）" >&2

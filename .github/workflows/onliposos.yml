@@ -30,6 +30,8 @@ concurrency:
 jobs:
   client_deb:
     name: Client (.deb)
+    # 重い（1回およそ1時間）ので、無料で動く Public でだけ動かす。Private では手動で動かしたときだけ
+    if: github.repository == 'Sqald/OnLiPos' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -121,20 +123,29 @@ jobs:
           path: screenshots/
           retention-days: 7
 
-  # Private の main を更新するたびに、試験に通った ISO を Releases の「onliposos-latest」に置き直す
-  # （Releases は CDN から配られるので、Actions の成果物より速く落とせる。Private なので配布ではない）
+  # Public の main を更新するたびに、試験に通った ISO を Releases の「onliposos-latest」（開発版）に置き直す。
+  # Releases は CDN から配られるので、Actions の成果物より速く落とせる。誰でも落とせる配布になるので、
+  # GPL などの条件に沿って、中のパッケージのソースコード一式も一緒に置く
   publish_latest:
-    name: Publish latest ISO (Private only)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Sqald/OnLiPos_Private'
+    name: Publish latest ISO with sources
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Sqald/OnLiPos'
     runs-on: ubuntu-24.04
     needs: boot_test
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: onliposos-iso
           path: out
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - name: Fetch the source packages (Debian 13)
+        run: OS/release/fetch-sources-into.sh out
 
       - name: Replace the onliposos-latest release
         env:
@@ -142,9 +153,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag=onliposos-latest
-          notes="main の最新（${GITHUB_SHA::7}、$(date -u +%Y-%m-%dT%H:%MZ)）。起動・インストールの試験に通ったもの。
-          USB メモリに balenaEtcher や Rufus（DD モード）で書いてください。"
+          notes="開発中の最新（main ${GITHUB_SHA::7}、$(date -u +%Y-%m-%dT%H:%MZ)）。起動・インストールの試験に通ったもの。
+          - onliposos-*.iso: USB メモリに balenaEtcher や Rufus（DD モード）で書く
+          - *-sources.tar.partNN: 中のパッケージのソースコード一式（つなげて展開: cat *-sources.tar.part* | tar -xf -）"
           # 前の版を消して、同じ名前で作り直す（タグも最新のコミットに付け直す）
           gh release delete "$tag" --cleanup-tag --yes 2>/dev/null || true
           gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
-            --title "OnLiPosOS 最新（main）" --notes "$notes" out/*
+            --title "OnLiPosOS 開発版（main の最新）" --notes "$notes" out/*
