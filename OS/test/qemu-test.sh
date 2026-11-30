@@ -138,7 +138,7 @@ echo "== 5. persist"
 cp "$vars_src" "$work/vars.fd"
 # USB メモリ（4GB）に ISO を書いたのと同じものを作り、起動メニューを「save to USB」にする
 sed -e 's/^set timeout=10/set timeout=1/' \
-    -e 's#onliposos.persist=1#onliposos.persist=1 console=ttyS0 systemd.journald.forward_to_console=1#' \
+    -e 's#onliposos.persist=1#onliposos.persist=1 console=tty0 console=ttyS0 systemd.journald.forward_to_console=1#' \
     -e 's/^set default=0/set default=persist/' \
     "$work/grub.orig.cfg" >"$work/grub.cfg"
 grep -q 'default=persist' "$work/grub.cfg" || { echo "起動メニューを書き換えられませんでした" >&2; exit 1; }

@@ -7,6 +7,7 @@ import 'package:onlipos/ui/app_session.dart';
 import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/customer_display/local_customer_display.dart';
 import 'package:onlipos/operations/failed_sales_view.dart';
+import 'package:onlipos/os/network_view.dart';
 import 'package:onlipos/os/onliposos.dart';
 import 'package:onlipos/sale/customer_display.dart';
 import 'package:onlipos/sale/sale_extras_api.dart';
@@ -174,6 +175,19 @@ class _SettingsViewState extends State<SettingsView> {
                         LabelValue(
                           'OS',
                           'OnLiPosOS ${OnLiPosOS.version}${OnLiPosOS.modeLabel.isEmpty ? '' : '（${OnLiPosOS.modeLabel}）'}',
+                        ),
+                      if (OnLiPosOS.isRunning)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.wifi),
+                          title: const Text('ネットワークの設定'),
+                          subtitle: const Text('Wi-Fi・有線 LAN（固定 IP）'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const NetworkView(),
+                            ),
+                          ),
                         ),
                       ListTile(
                         contentPadding: EdgeInsets.zero,

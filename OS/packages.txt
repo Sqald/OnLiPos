@@ -81,6 +81,8 @@ gstreamer1.0-plugins-good
 # ネットワーク
 network-manager
 wpasupplicant
+# Wi-Fi の国ごとの電波の決まり（日本のチャンネルを使うため）
+wireless-regdb
 nftables
 ca-certificates
 netbase
