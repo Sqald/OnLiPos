@@ -7,16 +7,16 @@ terminal-font: "DejaVu Sans Regular 16"
 
 + boot_menu {
   left = 28%
-  top = 50%
+  top = 47%
   width = 44%
-  height = 36%
-  item_font = "DejaVu Sans Regular 24"
+  height = 42%
+  item_font = "DejaVu Sans Regular 22"
   item_color = "#C8D2E6"
   selected_item_color = "#FFFFFF"
   selected_item_pixmap_style = "select_*.png"
-  item_height = 48
-  item_padding = 16
-  item_spacing = 8
+  item_height = 40
+  item_padding = 12
+  item_spacing = 4
   icon_width = 0
   icon_height = 0
   item_icon_space = 0

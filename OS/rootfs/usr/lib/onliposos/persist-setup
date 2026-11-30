@@ -1,0 +1,58 @@
+#!/bin/bash
+# 「Try OnLiPosOS (save to USB)」（onliposos.persist=1）で起動したとき、USB メモリの空きに保存用の領域
+# （ラベル onliposos-data、live-boot の persistence）を作る。作ったら再起動して、次から保存ありで動く。
+# 作れないとき（空きが足りない・USB 以外から起動したなど）は、理由を /run/onliposos/persist-error に書き、
+# 保存なしのお試し起動として続ける。
+set -u
+LABEL=onliposos-data
+MIN_BYTES=$((1024 * 1024 * 1024))
+state=/run/onliposos
+mkdir -p "$state"
+
+fail() { echo "$1" >"$state/persist-error"; echo "保存用の領域を作れません: $1" >&2; exit 0; }
+message() { plymouth display-message --text="$1" 2>/dev/null || true; echo "$1"; }
+
+# すでに保存ありで動いている
+if findmnt -rn -o TARGET | grep -q '^/run/live/persistence/'; then
+  exit 0
+fi
+
+src=$(findmnt -no SOURCE /run/live/medium 2>/dev/null) || fail "USB メモリが見つかりません。"
+parent=$(lsblk -no PKNAME "$src" 2>/dev/null | head -n1)
+disk=/dev/${parent:-$(basename "$src")}
+[ "$(lsblk -dno TYPE "$disk")" = disk ] || fail "CD/DVD などからは保存できません。"
+[ "$(lsblk -dno RO "$disk" | tr -d ' ')" = 0 ] || fail "USB メモリが書き込み禁止になっています。"
+
+if lsblk -lno PARTLABEL,LABEL "$disk" | grep -qw "$LABEL"; then
+  # 領域はあるのに使えていない（壊れている・persistence.conf がない）
+  fail "保存用の領域（$LABEL）を読めません。ISO を書き直してください。"
+fi
+
+message "USB メモリに保存用の領域を作っています…"
+# ISO を書いた直後は、GPT の控えが ISO の終わりにあるので、USB メモリの終わりへ移す
+sgdisk -e "$disk" >&2 || fail "USB メモリの領域の表を直せません。"
+first=$(sgdisk -F "$disk" 2>/dev/null | tail -n1)
+last=$(sgdisk -E "$disk" 2>/dev/null | tail -n1)
+case "$first$last" in *[!0-9]*|'') fail "USB メモリの空きを調べられません。" ;; esac
+size=$(( (last - first + 1) * 512 ))
+[ "$size" -ge "$MIN_BYTES" ] || fail "USB メモリの空きが足りません（1 GB 以上の USB メモリに ISO を書いてください）。"
+
+sgdisk -n "0:$first:$last" -t 0:8300 -c "0:$LABEL" "$disk" >&2 || fail "保存用の領域を作れません。"
+num=$(sgdisk -p "$disk" | awk -v l="$LABEL" '$NF == l { print $1 }' | tail -n1)
+[ -n "$num" ] || fail "作った領域が見つかりません。"
+# 使用中のディスクなので、新しい領域だけをカーネルに知らせる
+partx -a -n "$num" "$disk" >&2 2>/dev/null || partx -u "$disk" >&2 || true
+udevadm settle
+case "$disk" in *[0-9]) dev=${disk}p$num ;; *) dev=$disk$num ;; esac
+[ -b "$dev" ] || fail "作った領域（$dev）を使えません。"
+
+mkfs.ext4 -q -F -L "$LABEL" "$dev" || fail "保存用の領域を初期化できません。"
+mnt=$(mktemp -d)
+mount "$dev" "$mnt" || fail "保存用の領域を開けません。"
+echo "/ union" >"$mnt/persistence.conf"
+umount "$mnt"; rmdir "$mnt"
+sync
+
+message "保存用の領域を作りました。再起動します…"
+sleep 2
+systemctl reboot

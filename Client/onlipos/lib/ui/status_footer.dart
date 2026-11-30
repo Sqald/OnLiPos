@@ -10,6 +10,7 @@ import 'package:onlipos/operations/failed_sales_view.dart';
 import 'package:onlipos/os/onliposos.dart';
 import 'package:onlipos/ui/app_session.dart';
 import 'package:onlipos/ui/app_theme.dart';
+import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/screen_keyboard.dart';
 
 /// どの画面からでも画面遷移できるようにするためのキー
@@ -119,8 +120,23 @@ class _StatusFooterState extends State<StatusFooter> {
                       if (OnLiPosOS.isLive)
                         _chip(
                           Icons.usb,
-                          'お試し中（再起動で消えます）',
+                          OnLiPosOS.persistError == null
+                              ? 'お試し中（再起動で消えます）'
+                              : 'お試し中（USB に保存できません。再起動で消えます）',
                           const Color(0xFFFFD479),
+                          onTap: OnLiPosOS.persistError == null
+                              ? null
+                              : () => showMessage(
+                                  context,
+                                  OnLiPosOS.persistError!,
+                                  MessageType.warning,
+                                ),
+                        ),
+                      if (OnLiPosOS.isPersistent)
+                        _chip(
+                          Icons.usb,
+                          'USB で動作中（保存あり）',
+                          const Color(0xFF9FD8FF),
                         ),
                       if (_session.failedCount > 0)
                         _chip(

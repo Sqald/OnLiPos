@@ -173,7 +173,7 @@ class _SettingsViewState extends State<SettingsView> {
                       if (OnLiPosOS.isRunning)
                         LabelValue(
                           'OS',
-                          'OnLiPosOS ${OnLiPosOS.version}${OnLiPosOS.isLive ? '（お試し中）' : ''}',
+                          'OnLiPosOS ${OnLiPosOS.version}${OnLiPosOS.modeLabel.isEmpty ? '' : '（${OnLiPosOS.modeLabel}）'}',
                         ),
                       ListTile(
                         contentPadding: EdgeInsets.zero,
