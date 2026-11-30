@@ -6,6 +6,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/customer_display/local_customer_display.dart';
+import 'package:onlipos/os/onliposos.dart';
 import 'package:onlipos/login/login_top_view.dart';
 import 'package:onlipos/setup/setup_view.dart';
 import 'package:onlipos/ui/app_theme.dart';
@@ -101,7 +102,11 @@ class _MyAppState extends State<MyApp> {
     }
 
     // 2. デスクトップ向けのウィンドウ設定
-    if (!kIsWeb &&
+    // OnLiPosOS では画面管理（sway）が窓を全画面にして画面に割り当てる。
+    // アプリから大きさを変えると画面の左上に小さく寄ってしまうので、何もしない
+    if (OnLiPosOS.isRunning) {
+      await LocalCustomerDisplay.startIfEnabled();
+    } else if (!kIsWeb &&
         (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
       await windowManager.ensureInitialized();
 

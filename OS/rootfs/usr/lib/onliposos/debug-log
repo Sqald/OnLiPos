@@ -1,0 +1,53 @@
+#!/bin/bash
+# 調べるための起動（onliposos.debug=1）で、記録を USB メモリの EFI の領域（FAT）に書き出す。
+# 固まっても残るように、20 秒ごとと終了するときに書き直す。USB を別の PC に挿すと
+# onliposos-log/ の中に見える。
+#   debug-log loop   書き続ける
+#   debug-log once   1回だけ書く（電源を切るとき。log-<起動ID>-shutdown.txt.gz）
+set -u
+mnt=/run/onliposos/usb-efi
+
+usb_efi() {
+  local src disk
+  src=$(findmnt -no SOURCE /run/live/medium 2>/dev/null) || return 1
+  disk=$(lsblk -no PKNAME "$src" 2>/dev/null | head -n1)
+  disk=${disk:+/dev/$disk}; disk=${disk:-$src}
+  lsblk -lnpo NAME,FSTYPE "$disk" | awk '$2 == "vfat" { print $1; exit }'
+}
+
+write_log() {  # write_log <ファイル名の後ろにつける文字>
+  local part tmp suffix=${1:-}
+  part=$(usb_efi) || return 1
+  [ -n "$part" ] || return 1
+  tmp=$(mktemp)
+  {
+    echo "== OnLiPosOS $(sed -n 's/^VERSION=//p' /etc/onliposos-release) / $(date '+%F %T') / up $(cut -d' ' -f1 /proc/uptime)s"
+    echo "== cmdline"; cat /proc/cmdline
+    echo "== kiosk"; systemctl status onliposos-kiosk --no-pager -l 2>&1 | head -40
+    echo "== failed units"; systemctl --failed --no-pager 2>&1
+    echo "== drm"; for c in /sys/class/drm/card*-*; do [ -e "$c/status" ] && echo "$(basename "$c") $(cat "$c/status") $(head -n1 "$c/modes" 2>/dev/null)"; done
+    echo "== sway outputs"
+    sock=$(ls -t /run/user/1000/sway-ipc.* 2>/dev/null | head -n1)
+    if [ -n "$sock" ]; then
+      SWAYSOCK=$sock swaymsg -t get_outputs -r 2>&1 | jq -c '.[] | {name, make, model, active, current_mode, rect, scale, current_workspace}' 2>&1
+      echo "== windows"
+      SWAYSOCK=$sock swaymsg -t get_tree -r 2>&1 | jq -c '.. | objects | select(.app_id? != null) | {app_id, name, fullscreen_mode, rect, visible}' 2>&1
+    fi
+    echo "== journal"; journalctl -b --no-pager -o short-monotonic 2>&1 | tail -n 4000
+    echo "== sway.log"; tail -n 3000 /run/user/1000/sway.log 2>&1
+  } >"$tmp"
+  mkdir -p "$mnt"
+  if mount -t vfat -o rw,noatime "$part" "$mnt" 2>/dev/null; then
+    mkdir -p "$mnt/onliposos-log"
+    gzip -c "$tmp" >"$mnt/onliposos-log/log-$(cut -c1-8 /proc/sys/kernel/random/boot_id)$suffix.txt.gz"
+    sync
+    umount "$mnt"
+  fi
+  rm -f "$tmp"
+}
+
+case "${1:-once}" in
+  loop) while true; do write_log; sleep 20; done ;;
+  # 電源を切るときは別のファイルに書く（画面が止まった後なので、起動中の記録を上書きしない）
+  *) write_log -shutdown ;;
+esac

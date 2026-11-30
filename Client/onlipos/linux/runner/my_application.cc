@@ -36,7 +36,8 @@ static void my_application_activate(GApplication* application) {
   const gchar* title =
       g_getenv("ONLIPOS_CUSTOMER_DISPLAY") != nullptr ? "OnLiPos 客用表示" : "OnLiPos";
 
-  gboolean use_header_bar = TRUE;
+  // OnLiPosOS では画面管理（sway）が全画面にするので、タイトルバーを出さない
+  gboolean use_header_bar = g_getenv("ONLIPOSOS_MODE") == nullptr;
 #ifdef GDK_WINDOWING_X11
   GdkScreen* screen = gtk_window_get_screen(window);
   if (GDK_IS_X11_SCREEN(screen)) {
@@ -52,9 +53,9 @@ static void my_application_activate(GApplication* application) {
     gtk_header_bar_set_title(header_bar, title);
     gtk_header_bar_set_show_close_button(header_bar, TRUE);
     gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
-  } else {
-    gtk_window_set_title(window, title);
   }
+  // 画面管理が窓を見分ける名前（表示したときから付けておく）
+  gtk_window_set_title(window, title);
 
   gtk_window_set_default_size(window, 1280, 720);
 

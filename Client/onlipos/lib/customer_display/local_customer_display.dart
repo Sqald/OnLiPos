@@ -171,6 +171,8 @@ class _CustomerDisplayAppState extends State<CustomerDisplayApp> {
 
   // レジの画面ではない方の画面に、全画面で出す（キーボード・バーコードの入力はレジ側に残す）
   Future<void> _placeWindow() async {
+    // OnLiPosOS では画面管理（sway）が、窓の名前を見て2つ目の画面に全画面で出す
+    if (OnLiPosOS.isRunning) return;
     await windowManager.ensureInitialized();
     final primary = await screenRetriever.getPrimaryDisplay();
     final displays = await screenRetriever.getAllDisplays();

@@ -1,0 +1,17 @@
+# OnLiPosOS: 調べるための起動（起動メニューの「debug」）で、記録を USB メモリに書き出す
+[Unit]
+Description=OnLiPosOS debug log to USB
+ConditionKernelCommandLine=onliposos.debug=1
+After=local-fs.target
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/onliposos/debug-log loop
+ExecStop=/usr/lib/onliposos/debug-log once
+TimeoutStopSec=20
+
+[Install]
+WantedBy=sysinit.target

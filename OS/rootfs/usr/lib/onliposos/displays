@@ -1,0 +1,41 @@
+#!/bin/sh
+# 画面の割り当て（sway の中で動かす）
+#   displays apply   レジの画面と客用表示の画面を決めて、作業領域 1（レジ）と 2（客用表示）を移す
+#   displays swap    レジの画面と客用表示の画面を入れ替えて覚える（Client の設定画面から呼ぶ）
+#
+# レジの画面: 覚えた画面（$ONLIPOSOS_DATA_DIR/display.conf）→ 内蔵の画面（eDP / LVDS / DSI）→ 最初に見つかった画面
+conf="${ONLIPOSOS_DATA_DIR:-/var/lib/onliposos/client}/display.conf"
+
+outputs() {
+  swaymsg -t get_outputs -r | jq -r '[.[] | select(.active)] | sort_by(if (.name | test("^(eDP|LVDS|DSI)")) then 0 else 1 end, .name) | .[].name'
+}
+
+saved=""
+[ -r "$conf" ] && saved=$(sed -n 's/^MAIN_OUTPUT=//p' "$conf")
+all=$(outputs)
+
+main=""
+if [ -n "$saved" ] && printf '%s\n' "$all" | grep -qx "$saved"; then main=$saved; fi
+[ -n "$main" ] || main=$(printf '%s\n' "$all" | sed -n 1p)
+
+if [ "${1:-apply}" = swap ]; then
+  other=$(printf '%s\n' "$all" | grep -vx "$main" | sed -n 1p)
+  [ -n "$other" ] || { echo "画面が1つしかありません" >&2; exit 1; }
+  main=$other
+  mkdir -p "$(dirname "$conf")"
+  echo "MAIN_OUTPUT=$main" >"$conf"
+fi
+second=$(printf '%s\n' "$all" | grep -vx "$main" | sed -n 1p)
+
+echo "画面: $(printf '%s ' $all)/ レジ: ${main:-なし} / 客用表示: ${second:-なし}" >&2
+[ -n "$main" ] || exit 0
+swaymsg "workspace 1 output $main" >/dev/null
+swaymsg "input type:touch map_to_output $main" >/dev/null
+swaymsg "input type:tablet_tool map_to_output $main" >/dev/null
+# 起動したときに sway が作った作業領域は、別の画面にあることがあるので移す
+swaymsg "workspace 1; move workspace to output $main" >/dev/null
+if [ -n "$second" ]; then
+  swaymsg "workspace 2 output $second" >/dev/null
+  swaymsg "workspace 2; move workspace to output $second" >/dev/null
+fi
+swaymsg "workspace 1" >/dev/null

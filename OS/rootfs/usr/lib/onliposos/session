@@ -3,10 +3,13 @@
 #   onliposos.mode=live     USB からのお試し起動（端末の情報はメモリにだけ持つ）
 #   onliposos.mode=install  インストーラー
 #   （指定なし）            インストール済み
+#   onliposos.debug=1       調べるための起動（sway の詳しい記録を取り、Ctrl+Alt+F1〜F12 の画面切り替えを許す）
 mode=installed
+debug=""
 for arg in $(cat /proc/cmdline); do
   case "$arg" in
     onliposos.mode=*) mode="${arg#onliposos.mode=}" ;;
+    onliposos.debug=1) debug=1 ;;
   esac
 done
 [ -e /etc/onliposos/live ] || mode=installed
@@ -25,4 +28,9 @@ fi
 
 config=/etc/onliposos/sway.config
 [ "$mode" = install ] && config=/etc/onliposos/sway-installer.config
+if [ -n "$debug" ]; then
+  # 記録は /usr/lib/onliposos/debug-log が USB に書き出す
+  sed '/srvrkeys/d' "$config" >"$XDG_RUNTIME_DIR/sway.config"
+  exec sway --debug --config "$XDG_RUNTIME_DIR/sway.config" 2>>"$XDG_RUNTIME_DIR/sway.log"
+fi
 exec sway --config "$config"

@@ -75,6 +75,16 @@ class OnLiPosOS {
 
   static Future<bool> reboot() => _systemctl('reboot');
 
+  /// 画面が2つあるとき、レジの画面と客用表示の画面を入れ替えて覚える
+  static Future<bool> swapDisplays() async {
+    try {
+      final result = await Process.run('/usr/lib/onliposos/displays', ['swap']);
+      return result.exitCode == 0;
+    } on ProcessException {
+      return false;
+    }
+  }
+
   static Future<bool> _systemctl(String action) async {
     try {
       final result = await Process.run('systemctl', [action]);
