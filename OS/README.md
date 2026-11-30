@@ -5,7 +5,9 @@
 
 ## 使い方
 
-1. GitHub Actions の「OnLiPosOS」で作った `onliposos-<版>-amd64.iso` を、balenaEtcher や Rufus（DD モード）で USB メモリに書く
+1. `onliposos-<版>-amd64.iso` を、balenaEtcher や Rufus（DD モード）で USB メモリに書く
+   - 版を付けて配ったもの: Public の Releases（`onliposos-v<版>`、ソースコード一式つき）
+   - 開発中の最新: Private の Releases の「onliposos-latest」（main を更新するたびに、試験に通ったものへ置き直す）
 2. PC を USB メモリから起動し、メニューを選ぶ
    - **Try OnLiPosOS**: 入れずに試す。端末の登録などはメモリにだけ持ち、再起動すると消える（画面下に「お試し中」）。起動時に OS をメモリへ写す（`toram`）ので、起動後は USB メモリを読まない（メモリが足りない PC では USB から動く）
    - **Try OnLiPosOS (save to USB)**: USB メモリだけで動かし、端末の登録や未送信の会計を USB に残す。初回に USB の空き（1 GB 以上）へ保存用の領域（`onliposos-data`、live-boot の persistence）を作って再起動する。保存用の領域は暗号化しない（端末の秘密の情報の鍵だけは USB の中の鍵で暗号化）。ISO を書き直すと消える
@@ -49,7 +51,7 @@ OS/test/qemu-test.sh out/onliposos-*.iso screenshots
 
 - OnLiPos Client と `OS/` 以下は MIT License（リポジトリ直下の `LICENSE`）。Debian のパッケージはそれぞれのライセンスで、イメージの中に `/usr/share/doc/<パッケージ名>/copyright` を残しています。Client の画面では「設定 > ライセンス」で見られます。
 - ビルドすると ISO の横に `onliposos-<版>-amd64.packages.txt`（入っているパッケージ・ソースパッケージと版）と `SOURCES.txt`（ソースの入手方法）ができます。同じものが ISO の中にも入ります。
-- GPL のソフト（Linux、GRUB など）が入っているので、**ISO を公開するときは同じ場所にソースコード一式も置いてください**。`OS/fetch-sources.sh out/onliposos-<版>-amd64.packages.txt sources/` で snapshot.debian.org から、その版のソースパッケージを取れます。
+- GPL のソフト（Linux、GRUB など）が入っているので、**ISO を公開するときは同じ場所にソースコード一式も置いてください**。`onliposos-v<版>` のタグを付けて push すると、`.github/workflows/onliposos-release.yml` が ISO を作って試験し、ISO とソースコード一式（2GB ずつに分けた tar）を同じ名前の Release に置きます。`OS/fetch-sources.sh out/onliposos-<版>-amd64.packages.txt sources/` で snapshot.debian.org から、その版のソースパッケージを取れます。
 - 名前・ロゴは OnLiPosOS のもので、Debian のロゴは使いません（「Debian ベース」と書くのは問題ありません）。
 
 ## まだないもの

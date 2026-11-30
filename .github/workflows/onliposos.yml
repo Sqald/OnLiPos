@@ -17,6 +17,8 @@ on:
       - "Client/onlipos/lib/customer_display/**"
       - ".github/workflows/onliposos.yml"
   workflow_dispatch:
+  # 版を付けて配るとき（onliposos-release.yml）に、同じ手順で作って試す
+  workflow_call:
 
 permissions:
   contents: read
@@ -118,3 +120,31 @@ jobs:
           name: onliposos-screenshots
           path: screenshots/
           retention-days: 7
+
+  # Private の main を更新するたびに、試験に通った ISO を Releases の「onliposos-latest」に置き直す
+  # （Releases は CDN から配られるので、Actions の成果物より速く落とせる。Private なので配布ではない）
+  publish_latest:
+    name: Publish latest ISO (Private only)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Sqald/OnLiPos_Private'
+    runs-on: ubuntu-24.04
+    needs: boot_test
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: onliposos-iso
+          path: out
+
+      - name: Replace the onliposos-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=onliposos-latest
+          notes="main の最新（${GITHUB_SHA::7}、$(date -u +%Y-%m-%dT%H:%MZ)）。起動・インストールの試験に通ったもの。
+          USB メモリに balenaEtcher や Rufus（DD モード）で書いてください。"
+          # 前の版を消して、同じ名前で作り直す（タグも最新のコミットに付け直す）
+          gh release delete "$tag" --cleanup-tag --yes 2>/dev/null || true
+          gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
+            --title "OnLiPosOS 最新（main）" --notes "$notes" out/*

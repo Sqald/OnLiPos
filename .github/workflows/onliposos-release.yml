@@ -1,0 +1,64 @@
+name: OnLiPosOS release
+
+# 版を付けて OnLiPosOS を配る（主に Public で使う）。
+#   git tag onliposos-v0.1.0 && git push origin onliposos-v0.1.0
+# ISO を作って試験し（onliposos.yml と同じ手順）、ISO と、GPL などの条件に沿って中のパッケージの
+# ソースコード一式を、同じ名前の Release に置く（ソースは 2GB ずつに分ける）。
+on:
+  push:
+    tags: ["onliposos-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/onliposos.yml
+    # 呼ぶ側の権限が上限になる（onliposos.yml の中の Releases に置く処理が書き込みを求めるため）
+    permissions:
+      contents: write
+
+  release:
+    name: Publish release with sources
+    runs-on: ubuntu-24.04
+    needs: build
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: onliposos-iso
+          path: out
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - name: Fetch the source packages (Debian 13)
+        run: |
+          list=$(ls out/*.packages.txt)
+          docker run --rm -v "$PWD:/src" -w /src debian:trixie bash -c '
+            set -e
+            sed -i "s/^Types: deb$/Types: deb deb-src/" /etc/apt/sources.list.d/debian.sources
+            apt-get update -q
+            apt-get install -y -q --no-install-recommends curl jq dpkg-dev ca-certificates >/dev/null
+            OS/fetch-sources.sh "$1" /src/sources
+            chown -R '"$(id -u):$(id -g)"' /src/sources
+          ' _ "$list"
+          name=$(basename "$list" .packages.txt)
+          tar -cf - -C sources . | split -b 1900M -d -a 2 - "out/$name-sources.tar.part"
+          ls -lh out
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=${GITHUB_REF_NAME}
+          notes="OnLiPosOS ${tag#onliposos-v}
+          - onliposos-*.iso: USB メモリに balenaEtcher や Rufus（DD モード）で書く
+          - *.packages.txt: 入っている Debian のパッケージと版
+          - *-sources.tar.partNN: 中のパッケージのソースコード一式（つなげて展開: cat *-sources.tar.part* | tar -xf -）
+          - *.SOURCES.txt: ライセンスとソースコードの説明"
+          gh release create "$tag" --title "OnLiPosOS ${tag#onliposos-v}" --notes "$notes" out/*
