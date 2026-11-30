@@ -32,6 +32,8 @@ part() { case "$1" in *[0-9]) echo "${1}p$2" ;; *) echo "${1}$2" ;; esac; }
 live_disk() {
   local src
   src=$(findmnt -no SOURCE /run/live/medium 2>/dev/null || true)
+  # toram（メモリに写した）ときは tmpfs なので、OS の入った領域（ラベル ONLIPOSOS）から探す
+  case "$src" in /dev/*) ;; *) src=$(lsblk -rpno NAME,FSTYPE,LABEL | awk '$2 == "iso9660" && $3 == "ONLIPOSOS" { print $1; exit }') ;; esac
   [ -n "$src" ] || return 0
   local parent
   parent=$(lsblk -no PKNAME "$src" 2>/dev/null | head -n1)

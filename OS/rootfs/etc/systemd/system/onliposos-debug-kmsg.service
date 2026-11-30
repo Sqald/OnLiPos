@@ -1,0 +1,17 @@
+# OnLiPosOS: 調べるための起動（起動メニューの「debug」）で、カーネルのメッセージを画面 8（Ctrl+Alt+F8）に流し続ける。
+# 起動直後から動かしておくので、USB メモリが読めなくなったあとでもエラーが見える
+[Unit]
+Description=OnLiPosOS debug kernel messages on tty8
+ConditionKernelCommandLine=onliposos.debug=1
+DefaultDependencies=no
+After=systemd-vconsole-setup.service
+
+[Service]
+ExecStart=/usr/bin/dmesg --follow --decode --ctime
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty8
+TTYReset=yes
+
+[Install]
+WantedBy=sysinit.target

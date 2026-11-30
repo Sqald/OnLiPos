@@ -24,6 +24,12 @@ if [ "$mode" = live ] && grep -qw 'onliposos.persist=1' /proc/cmdline; then
   fi
 fi
 
+# USB メモリがハブの先にあれば、Client の画面の下で知らせる（起動は止めない）
+if [ "$mode" != installed ]; then
+  usb_warning=$(timeout 5 /usr/lib/onliposos/usb-check 2>/dev/null || true)
+  [ -n "$usb_warning" ] && export ONLIPOSOS_USB_WARNING="$usb_warning"
+fi
+
 export ONLIPOSOS_MODE="$mode"
 echo "OnLiPosOS のモード: $mode"
 export ONLIPOSOS_DATA_DIR=/var/lib/onliposos/client

@@ -44,6 +44,18 @@ class OnLiPosOS {
     return value == null || value.isEmpty ? null : value;
   }
 
+  /// USB メモリがハブ（モニターの USB 端子など）の先にあるときの注意（なければ null）。
+  /// 画面の下に出すだけで、操作は止めない
+  @visibleForTesting
+  static String? usbWarningOverride;
+
+  static String? get usbWarning {
+    if (usbWarningOverride != null) return usbWarningOverride;
+    if (!isRunning) return null;
+    final value = Platform.environment['ONLIPOSOS_USB_WARNING'];
+    return value == null || value.isEmpty ? null : value;
+  }
+
   /// 画面に出すモードの名前
   static String get modeLabel => switch (mode) {
     'live' => 'お試し中',

@@ -9,7 +9,10 @@ mnt=/run/onliposos/usb-efi
 
 usb_efi() {
   local src disk
-  src=$(findmnt -no SOURCE /run/live/medium 2>/dev/null) || return 1
+  src=$(findmnt -no SOURCE /run/live/medium 2>/dev/null || true)
+  # toram で起動したときは USB を外した扱いになるので、OS の入った領域（ラベル ONLIPOSOS）から探す
+  [ -n "$src" ] || src=$(lsblk -rpno NAME,FSTYPE,LABEL | awk '$2 == "iso9660" && $3 == "ONLIPOSOS" { print $1; exit }')
+  [ -n "$src" ] || return 1
   disk=$(lsblk -no PKNAME "$src" 2>/dev/null | head -n1)
   disk=${disk:+/dev/$disk}; disk=${disk:-$src}
   lsblk -lnpo NAME,FSTYPE "$disk" | awk '$2 == "vfat" { print $1; exit }'
@@ -25,6 +28,8 @@ write_log() {  # write_log <ファイル名の後ろにつける文字>
     echo "== cmdline"; cat /proc/cmdline
     echo "== kiosk"; systemctl status onliposos-kiosk --no-pager -l 2>&1 | head -40
     echo "== failed units"; systemctl --failed --no-pager 2>&1
+    echo "== usb"; for d in /sys/bus/usb/devices/*; do [ -r "$d/product" ] && echo "$(basename "$d") $(cat "$d/idVendor" 2>/dev/null):$(cat "$d/idProduct" 2>/dev/null) $(cat "$d/product") speed=$(cat "$d/speed" 2>/dev/null) power=$(cat "$d/power/control" 2>/dev/null)"; done
+    echo "== kernel usb/storage errors"; journalctl -k -b --no-pager -o short-monotonic 2>&1 | grep -i -E 'usb|xhci|sd[a-z]|i/o error|squashfs|reset|lpm' | tail -n 200
     echo "== drm"; for c in /sys/class/drm/card*-*; do [ -e "$c/status" ] && echo "$(basename "$c") $(cat "$c/status") $(head -n1 "$c/modes" 2>/dev/null)"; done
     echo "== sway outputs"
     sock=$(ls -t /run/user/1000/sway-ipc.* 2>/dev/null | head -n1)
