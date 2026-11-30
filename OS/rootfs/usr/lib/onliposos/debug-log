@@ -33,6 +33,8 @@ write_log() {  # write_log <ファイル名の後ろにつける文字>
       echo "== windows"
       SWAYSOCK=$sock swaymsg -t get_tree -r 2>&1 | jq -c '.. | objects | select(.app_id? != null) | {app_id, name, fullscreen_mode, rect, visible}' 2>&1
     fi
+    echo "== client"; journalctl -b --no-pager -o short-monotonic -t onlipos 2>&1 | tail -n 400
+    echo "== crashes"; coredumpctl info --no-pager 2>&1 | head -n 300
     echo "== journal"; journalctl -b --no-pager -o short-monotonic 2>&1 | tail -n 4000
     echo "== sway.log"; tail -n 3000 /run/user/1000/sway.log 2>&1
   } >"$tmp"
