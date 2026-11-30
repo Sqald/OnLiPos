@@ -26,8 +26,13 @@ if ! ls /dev/dri/renderD* >/dev/null 2>&1; then
   export WLR_NO_HARDWARE_CURSORS=1
 fi
 
+# 日本語入力（つないだキーボードで「半角/全角」を押すと切り替わる）
+export GTK_IM_MODULE=fcitx
+export QT_IM_MODULE=fcitx
+export XMODIFIERS=@im=fcitx
+
+# インストーラーも Client の画面（ONLIPOSOS_MODE=install）なので、同じ設定を使う
 config=/etc/onliposos/sway.config
-[ "$mode" = install ] && config=/etc/onliposos/sway-installer.config
 if [ -n "$debug" ]; then
   # 記録は /usr/lib/onliposos/debug-log が USB に書き出す
   sed '/srvrkeys/d' "$config" >"$XDG_RUNTIME_DIR/sway.config"

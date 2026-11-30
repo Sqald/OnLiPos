@@ -1,75 +1,54 @@
 #!/bin/bash
-# OnLiPosOS のインストーラー（USB 起動の「Install OnLiPosOS」から起動される）
+# OnLiPosOS のインストーラー（書き込む部分）。画面は OnLiPos Client のインストール画面
+# （USB 起動の「Install OnLiPosOS」で、Client が ONLIPOSOS_MODE=install で立ち上がる）が受け持つ。
 #
-#  1. 書き込むディスクを選ぶ（中身はすべて消える）
-#  2. 書き込む（TPM がある機種ではディスクを暗号化し、起動時は TPM で自動で開く）
-#  3. 再起動
+#   onliposos-install info          書き込めるディスクと TPM の有無を JSON で出す
+#   onliposos-install run <disk>    <disk> に書き込む（中身はすべて消える）。進み具合を1行ずつ出す:
+#                                     STEP <番号>/<全体> <説明>
+#                                     RECOVERY <回復キー>   （TPM で暗号化したとき）
+#                                     DONE                   （終わった）
+#                                     ERROR <理由>           （失敗した。終了コードも 1）
+#   onliposos-install auto          起動時の onliposos.autoinstall=<disk> へ確認なしで入れて電源を切る（CI の試験用）
 #
 # ディスクの分け方（GPT）
 #   1: BIOS 起動用 1MiB / 2: EFI 512MiB / 3: /boot 1GiB（ext4）/ 4: 残り（LUKS2 + btrfs: @ = /, @data = /var/lib/onliposos）
-#
-# 起動時に onliposos.autoinstall=/dev/vda を付けると、確認なしでそのディスクへ入れて電源を切る（CI の試験用）
 set -euo pipefail
 
-TITLE="OnLiPosOS のインストール"
 SQUASHFS=/run/live/medium/live/filesystem.squashfs
 TARGET=/target
 MAPPER=onliposos-root
 LOG=/var/log/onliposos-install.log
-export DIALOGRC=/etc/onliposos/dialogrc
-
-auto_disk=""
-for arg in $(cat /proc/cmdline); do
-  case "$arg" in
-    onliposos.autoinstall=*) auto_disk="${arg#onliposos.autoinstall=}" ;;
-  esac
-done
-
-# 画面は端末へ直接出す（エラー出力は記録ファイルへ回すため）。選んだ値は ask の標準出力で受け取る
-d() { dialog --backtitle "$TITLE" "$@" >/dev/tty 2>/dev/tty; }
-ask() { dialog --backtitle "$TITLE" --output-fd 3 "$@" 3>&1 1>/dev/tty 2>/dev/tty; }
-msg() { [ -n "$auto_disk" ] && { echo "$2" >&2; return; }; d --title "$1" --msgbox "$2" 14 72; }
-info() { [ -n "$auto_disk" ] && { echo "$1" >&2; return; }; d --infobox "$1" 7 72; }
-
-finish_menu() {
-  # 試験用: 記録をシリアルに出してから電源を切る
-  [ -n "$auto_disk" ] && { echo "$1" >>"$LOG"; cat "$LOG" >/dev/ttyS0 2>/dev/null || true; systemctl poweroff; exit 0; }
-  local choice
-  choice=$(ask --no-cancel --menu "$1" 12 72 2 \
-    reboot "再起動する（USB メモリを抜いてから）" \
-    poweroff "電源を切る") || choice=poweroff
-  systemctl "$choice"
-  exit 0
-}
-
-fail() {
-  msg "インストールできませんでした" "$1\n\n詳しい記録: $LOG"
-  finish_menu "インストールを中止しました。"
-}
-trap 'fail "途中でエラーが起きました（$BASH_COMMAND）"' ERR
+MIN_BYTES=$((8 * 1024 * 1024 * 1024))
+STEPS=5
 
 part() { case "$1" in *[0-9]) echo "${1}p$2" ;; *) echo "${1}$2" ;; esac; }
 
-# USB メモリ（起動中のもの）を除いた、書き込めるディスクの一覧
+# 起動中の USB メモリ
 live_disk() {
   local src
   src=$(findmnt -no SOURCE /run/live/medium 2>/dev/null || true)
-  [ -n "$src" ] && lsblk -no PKNAME "$src" 2>/dev/null | head -n1
+  [ -n "$src" ] || return 0
+  local parent
+  parent=$(lsblk -no PKNAME "$src" 2>/dev/null | head -n1)
+  echo "/dev/${parent:-$(basename "$src")}"
 }
 
-choose_disk() {
-  local skip items=() name size model tran
-  skip=$(live_disk)
-  while read -r name size tran model; do
-    [ "$(basename "$name")" = "$skip" ] && continue
-    items+=("$name" "$size ${tran:-} ${model:-}")
-  done < <(lsblk -dpno NAME,SIZE,TRAN,MODEL -e 1,7,11,251 | awk '$2 ~ /G|T/')
-  if [ ${#items[@]} -eq 0 ]; then
-    fail "書き込めるディスクが見つかりませんでした。"
-  fi
-  ask --title "1. 書き込むディスク" --menu \
-    "OnLiPosOS を入れるディスクを選んでください。\n選んだディスクの中身はすべて消えます。" 16 72 6 "${items[@]}"
+# 書き込めるディスク（USB メモリ・読み取り専用・小さすぎるものを除く）
+disks_json() {
+  lsblk -J -b -dpo NAME,SIZE,TRAN,MODEL,TYPE,RO | jq -c \
+    --arg skip "$(live_disk)" --argjson min "$MIN_BYTES" \
+    '[.blockdevices[] | select(.type == "disk" and (.ro | not) and .name != $skip and .size >= $min)
+      | {path: .name, bytes: .size, tran: (.tran // ""), model: ((.model // "") | gsub("^\\s+|\\s+$"; ""))}]'
 }
+
+cmd_info() {
+  local tpm=false
+  [ -e /dev/tpmrm0 ] && tpm=true
+  jq -cn --argjson tpm "$tpm" --argjson disks "$(disks_json)" '{tpm: $tpm, disks: $disks}'
+}
+
+step() { echo "STEP $1/$STEPS $2"; echo "== $2" >>"$LOG"; }
+die() { echo "ERROR $1"; echo "ERROR $1" >>"$LOG"; exit 1; }
 
 # 回復キー（TPM で開けないときに入力する。数字だけなのでキーボードの配列に左右されない）
 recovery_key() {
@@ -81,32 +60,20 @@ recovery_key() {
   echo "$key"
 }
 
-main() {
-  local disk
-  if [ -n "$auto_disk" ]; then
-    disk="$auto_disk"
-  else
-    d --title "ようこそ" --yes-label "始める" --no-label "やめる" --yesno \
-      "この PC に OnLiPosOS を入れます。\n\n入れたあとは、電源を入れると OnLiPos Client だけが立ち上がる、レジ専用の PC になります。\n\nほかの OS（Windows など）やファイルはすべて消えます。必要なものは先に保存してください。" 14 72 \
-      || finish_menu "インストールをやめました。"
-    disk=$(choose_disk) || finish_menu "インストールをやめました。"
-    d --title "2. 確認" --defaultno --yes-label "消して書き込む" --no-label "やめる" --yesno \
-      "$disk（$(lsblk -dno SIZE,MODEL "$disk" | xargs)）\n\nこのディスクの中身はすべて消えます。よろしいですか？" 11 72 \
-      || finish_menu "インストールをやめました。"
-  fi
-  [ -b "$disk" ] || fail "$disk が見つかりません。"
-  [ -f "$SQUASHFS" ] || fail "USB メモリの中身（$SQUASHFS）が見つかりません。"
+cmd_run() {
+  local disk=${1:-}
+  exec 2>>"$LOG"
+  echo "== OnLiPosOS install $(date '+%F %T') → $disk" >>"$LOG"
+  [ -n "$disk" ] && [ -b "$disk" ] || die "ディスク（$disk）が見つかりません。"
+  disks_json | jq -e --arg d "$disk" 'any(.[]; .path == $d)' >/dev/null \
+    || die "$disk には書き込めません（起動中の USB メモリか、小さすぎるディスクです）。"
+  [ -f "$SQUASHFS" ] || die "USB メモリの中身（$SQUASHFS）が見つかりません。"
+  trap 'die "途中でエラーが起きました（$BASH_COMMAND）。詳しい記録: $LOG"' ERR
 
   local use_tpm=false recovery=""
-  if [ -e /dev/tpmrm0 ]; then
-    use_tpm=true
-  elif [ -z "$auto_disk" ]; then
-    d --title "TPM がありません" --yes-label "続ける" --no-label "やめる" --yesno \
-      "この PC には TPM（暗号の鍵を守る部品）が見つかりませんでした。\nBIOS/UEFI の設定で TPM（fTPM / PTT）を有効にできる場合は、有効にしてからやり直すことをおすすめします。\n\nこのまま続けると、ディスクを暗号化せずに入れます。" 13 72 \
-      || finish_menu "インストールをやめました。"
-  fi
+  [ -e /dev/tpmrm0 ] && use_tpm=true
 
-  info "3. ディスクを準備しています…"
+  step 1 "ディスクを準備しています"
   swapoff -a || true
   umount -R "$TARGET" 2>/dev/null || true
   cryptsetup close "$MAPPER" 2>/dev/null || true
@@ -126,6 +93,7 @@ main() {
   mkfs.ext4 -q -F -L onliposos-boot "$boot"
 
   if $use_tpm; then
+    step 2 "ディスクを暗号化しています"
     recovery=$(recovery_key)
     printf '%s' "$recovery" | cryptsetup luksFormat --type luks2 --batch-mode --key-file=- "$root"
     printf '%s' "$recovery" | cryptsetup open --key-file=- "$root" "$MAPPER"
@@ -133,6 +101,7 @@ main() {
     printf '%s' "$recovery" | clevis luks bind -y -k - -d "$root" tpm2 '{"pcr_bank":"sha256","pcr_ids":"7"}' >>"$LOG"
     dev=/dev/mapper/$MAPPER
   else
+    step 2 "ディスクを用意しています（TPM がないので暗号化しません）"
     dev=$root
   fi
   mkfs.btrfs -q -f -L onliposos "$dev"
@@ -145,7 +114,7 @@ main() {
   local opts=compress=zstd:1,noatime
   mount -o "subvol=@,$opts" "$dev" "$TARGET"
 
-  info "3. OnLiPosOS を書き込んでいます（数分かかります）…"
+  step 3 "OnLiPosOS を書き込んでいます（数分かかります）"
   unsquashfs -f -q -n -d "$TARGET" "$SQUASHFS" >>"$LOG"
 
   # /boot と端末のデータ（@data）へ移す
@@ -161,7 +130,7 @@ main() {
   mount "$efi" "$TARGET/boot/efi"
   mount -o "subvol=@data,$opts" "$dev" "$TARGET/var/lib/onliposos"
 
-  info "3. 起動の設定をしています…"
+  step 4 "起動の設定をしています"
   local fsuuid
   fsuuid=$(blkid -s UUID -o value "$dev")
   cat >"$TARGET/etc/fstab" <<EOF
@@ -190,16 +159,35 @@ EOF
   chroot "$TARGET" grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable >>"$LOG" 2>&1
   chroot "$TARGET" grub-install --target=i386-pc "$disk" >>"$LOG" 2>&1
   chroot "$TARGET" update-grub >>"$LOG" 2>&1
+
+  step 5 "仕上げています"
   sync
   umount -R "$TARGET"
   $use_tpm && cryptsetup close "$MAPPER"
-
-  if $use_tpm && [ -z "$auto_disk" ]; then
-    d --title "回復キーを控えてください" --msgbox \
-      "ディスクは暗号化され、起動時は TPM が自動で開きます。\nBIOS の更新などで開けなくなったときは、次の回復キーを入力します。\n紙に書き写すか写真を撮り、端末とは別の場所に保管してください。\n\n    $recovery\n\nこの画面を閉じると、二度と表示できません。" 15 76
-  fi
   trap - ERR
-  finish_menu "インストールが終わりました。USB メモリを抜いてから再起動してください。\n再起動すると OnLiPos Client が立ち上がります。"
+
+  [ -n "$recovery" ] && echo "RECOVERY $recovery"
+  echo "インストールが終わりました" >>"$LOG"
+  echo "DONE"
 }
 
-main "$@" 2>>"$LOG"
+cmd_auto() {
+  local disk="" arg
+  for arg in $(cat /proc/cmdline); do
+    case "$arg" in
+      onliposos.autoinstall=*) disk="${arg#onliposos.autoinstall=}" ;;
+    esac
+  done
+  [ -n "$disk" ] || { echo "onliposos.autoinstall がありません" >&2; exit 2; }
+  ( cmd_run "$disk" ) || true
+  # 試験用: 記録をシリアルに出してから電源を切る
+  cat "$LOG" >/dev/ttyS0 2>/dev/null || true
+  systemctl poweroff
+}
+
+case "${1:-}" in
+  info) cmd_info ;;
+  run) shift; cmd_run "$@" ;;
+  auto) cmd_auto ;;
+  *) echo "使い方: $0 info | run <disk> | auto" >&2; exit 2 ;;
+esac

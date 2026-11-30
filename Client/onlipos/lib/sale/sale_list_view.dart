@@ -19,6 +19,7 @@ import 'package:onlipos/sale/weight_input_dialog.dart';
 import 'package:onlipos/sale/sale_item.dart';
 import 'package:onlipos/sale/price_edit_dialog.dart';
 import 'package:onlipos/sale/transfer_order_api.dart';
+import 'package:onlipos/ui/text_entry.dart';
 
 // ─── ウィジェット ─────────────────────────────────────────────────
 
@@ -642,7 +643,7 @@ class _SaleListViewState extends State<SaleListView>
                               padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
                               child: Column(
                                 children: [
-                                  TextField(
+                                  TextEntry(
                                     controller: _searchController,
                                     decoration: InputDecoration(
                                       hintText: '商品名・商品コードで探す',

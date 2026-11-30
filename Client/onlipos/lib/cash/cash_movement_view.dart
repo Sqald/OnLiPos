@@ -11,6 +11,7 @@ import 'package:onlipos/ui/app_header.dart';
 import 'cash_log_api.dart';
 
 import 'package:onlipos/receipt/receipt_printer.dart';
+import 'package:onlipos/ui/text_entry.dart';
 
 /// レジ入出金の種別（サーバーの CashMovement.kind と対応）
 enum CashMovementKind {
@@ -173,7 +174,7 @@ class _CashMovementViewState extends State<CashMovementView> {
           style: const TextStyle(fontSize: 34, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 16),
-        TextField(
+        TextEntry(
           controller: _reasonController,
           decoration: const InputDecoration(
             labelText: '理由（なくても可）',

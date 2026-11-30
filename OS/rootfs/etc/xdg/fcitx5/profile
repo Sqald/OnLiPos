@@ -1,0 +1,16 @@
+# OnLiPosOS: 日本語キーボード（jp106）と mozc。「半角/全角」キーで切り替える
+[Groups/0]
+Name=既定
+Default Layout=jp
+DefaultIM=mozc
+
+[Groups/0/Items/0]
+Name=keyboard-jp
+Layout=
+
+[Groups/0/Items/1]
+Name=mozc
+Layout=
+
+[GroupOrder]
+0=既定

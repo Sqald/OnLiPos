@@ -3,6 +3,7 @@ import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/key_field.dart';
 import 'package:onlipos/ui/num_pad.dart';
 import 'package:onlipos/product/product.dart';
+import 'package:onlipos/ui/text_entry.dart';
 
 /// 価格変更ダイアログ。定価/店舗売価のボタンと手動値引き入力欄を提供する。
 /// 戻り値: (price: 選択価格, reason: 値引き理由 or null)
@@ -109,7 +110,7 @@ class _PriceEditDialogState extends State<PriceEditDialog> {
             onSubmitted: (_) => _applyManual(),
           ),
           const SizedBox(height: 10),
-          TextField(
+          TextEntry(
             controller: _reasonController,
             decoration: const InputDecoration(labelText: '理由（例: 賞味期限値引き）'),
           ),

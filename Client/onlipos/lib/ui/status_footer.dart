@@ -10,17 +10,21 @@ import 'package:onlipos/operations/failed_sales_view.dart';
 import 'package:onlipos/os/onliposos.dart';
 import 'package:onlipos/ui/app_session.dart';
 import 'package:onlipos/ui/app_theme.dart';
+import 'package:onlipos/ui/screen_keyboard.dart';
 
 /// どの画面からでも画面遷移できるようにするためのキー
 final appNavigatorKey = GlobalKey<NavigatorState>();
 
-/// MaterialApp.builder で使い、すべての画面の下にフッターを付ける
+/// MaterialApp.builder で使い、すべての画面の下にフッターと画面キーボードの場所を付ける
 Widget withStatusFooter(BuildContext context, Widget? child) {
   // printing など、まだ material_ui に移行していないパッケージの画面部品へテーマと日本語表示を渡す。
   // それらが移行したら外す
   // ignore: deprecated_member_use
   return MaterialUiCompatibilityBridge(
-    child: Builder(builder: (context) => _withFooter(context, child)),
+    // 画面キーボード（⌨ ボタンで出す）が出ている間は、フッターを隠してその分を空ける
+    child: ScreenKeyboardHost(
+      child: Builder(builder: (context) => _withFooter(context, child)),
+    ),
   );
 }
 

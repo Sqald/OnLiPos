@@ -57,6 +57,8 @@ import 'package:onlipos/ui/app_session.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/status_footer.dart';
+import 'package:onlipos/ui/screen_keyboard.dart';
+import 'package:onlipos/os/installer_view.dart';
 import 'package:printing/printing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -601,6 +603,12 @@ void main() {
       ),
     ),
     '44_option_dialog': () => _dialog((c) => showOptionSelectDialog(c, _bento)),
+    // OnLiPosOS の USB 起動の「Install OnLiPosOS」
+    '48_installer': () => const InstallerPage(),
+    // 画面のキーボード（⌨ ボタンで出す）を出したところ
+    '46_keyboard_alphabet': () => const SetupPage(title: '初期設定'),
+    '47_keyboard_kana': () =>
+        const _Pushed(CashMovementView(employeeId: 1, employeeName: '山田 太郎')),
     '45_confirm': () => _dialog(
       (c) => confirm(
         c,
@@ -655,8 +663,22 @@ void main() {
               await tester.tap(open);
               await settle();
             }
+            final keyboard =
+                name.startsWith('46_keyboard') ||
+                name.startsWith('47_keyboard');
+            if (keyboard) {
+              final button = find.byTooltip('画面のキーボードで入力').first;
+              await tester.ensureVisible(button);
+              await tester.tap(button);
+              await settle();
+              expect(find.byType(ScreenKeyboardPanel), findsOneWidget);
+            }
             expect(tester.takeException(), isNull);
-            expect(find.byType(StatusFooter), findsOneWidget);
+            // キーボードが出ている間は、フッターを隠してその分を空ける
+            expect(
+              find.byType(StatusFooter),
+              keyboard ? findsNothing : findsOneWidget,
+            );
             // 開いただけでは、画面のキーボードを出さない
             expect(tester.testTextInput.hasAnyClients, isFalse);
 
@@ -674,6 +696,7 @@ void main() {
                   ..writeAsBytesSync(png!.buffer.asUint8List());
               });
             }
+            ScreenKeyboard.instance.reset();
             // 残っているタイマー（自動更新・時計）を止める
             await tester.pumpWidget(const SizedBox());
             await tester.pump(const Duration(seconds: 1));

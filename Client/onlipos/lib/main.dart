@@ -6,6 +6,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/customer_display/local_customer_display.dart';
+import 'package:onlipos/os/installer_view.dart';
 import 'package:onlipos/os/onliposos.dart';
 import 'package:onlipos/login/login_top_view.dart';
 import 'package:onlipos/setup/setup_view.dart';
@@ -72,6 +73,12 @@ class _MyAppState extends State<MyApp> {
 
   // 修正ポイント2: アプリのUIが起動した"後"に裏で設定を読み込む
   Future<void> _initializeApp() async {
+    // OnLiPosOS の USB 起動の「Install OnLiPosOS」では、インストール画面だけを出す
+    if (OnLiPosOS.isInstaller) {
+      setState(() => initialView = const InstallerPage());
+      return;
+    }
+
     // 1. ストレージの読み込み
     const storage = SecureStore();
     String? loginToken;
@@ -105,7 +112,7 @@ class _MyAppState extends State<MyApp> {
     // OnLiPosOS では画面管理（sway）が窓を全画面にして画面に割り当てる。
     // アプリから大きさを変えると画面の左上に小さく寄ってしまうので、何もしない
     if (OnLiPosOS.isRunning) {
-      await LocalCustomerDisplay.startIfEnabled();
+      if (!OnLiPosOS.isInstaller) await LocalCustomerDisplay.startIfEnabled();
     } else if (!kIsWeb &&
         (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
       await windowManager.ensureInitialized();

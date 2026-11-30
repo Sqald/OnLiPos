@@ -53,13 +53,15 @@ gdisk
 parted
 squashfs-tools
 util-linux
-dialog
 sudo
 
 # 画面（キオスク）
 sway
-foot
 jq
+# 日本語入力（つないだキーボード用。画面キーボードは Client の中にある）
+fcitx5
+fcitx5-mozc
+fcitx5-frontend-gtk3
 libgl1-mesa-dri
 libegl-mesa0
 libgles2

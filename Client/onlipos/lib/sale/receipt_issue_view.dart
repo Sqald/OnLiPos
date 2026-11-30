@@ -7,6 +7,7 @@ import 'package:onlipos/refund/qr_scan_receipt_view.dart';
 import 'package:onlipos/refund/refund_api.dart';
 import 'package:onlipos/receipt/receipt_printer.dart';
 import 'package:onlipos/sale/send_to_api.dart';
+import 'package:onlipos/ui/text_entry.dart';
 
 /// 領収書発行画面。
 /// レシート番号（QR読取 or 手入力）で会計を検索し、宛名・但し書きを入力して
@@ -240,7 +241,7 @@ class _ReceiptIssueViewState extends State<ReceiptIssueView> {
           ),
         ),
         const SizedBox(height: 16),
-        TextField(
+        TextEntry(
           controller: _addresseeController,
           decoration: const InputDecoration(
             labelText: '宛名',
@@ -249,7 +250,7 @@ class _ReceiptIssueViewState extends State<ReceiptIssueView> {
           ),
         ),
         const SizedBox(height: 12),
-        TextField(
+        TextEntry(
           controller: _purposeController,
           decoration: const InputDecoration(
             labelText: '但し書き',

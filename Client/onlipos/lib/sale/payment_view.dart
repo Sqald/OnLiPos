@@ -24,6 +24,7 @@ import 'package:onlipos/sale/payment_terminal.dart';
 import 'package:onlipos/sale/sale_extras_api.dart';
 import 'package:onlipos/sale/sale_item.dart';
 import 'package:onlipos/sale/send_to_api.dart';
+import 'package:onlipos/ui/text_entry.dart';
 
 class PaymentView extends StatefulWidget {
   final String operatorName;
@@ -960,7 +961,7 @@ class _OrderDiscountDialogState extends State<_OrderDiscountDialog> {
           onSubmitted: (_) => _confirm(),
         ),
         const SizedBox(height: 12),
-        TextField(
+        TextEntry(
           controller: _reason,
           decoration: const InputDecoration(labelText: '理由（なくても可）'),
         ),

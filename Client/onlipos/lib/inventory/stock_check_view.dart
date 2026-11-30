@@ -7,6 +7,7 @@ import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/inventory/stock_check_api.dart';
+import 'package:onlipos/ui/text_entry.dart';
 
 class StockCheckView extends StatefulWidget {
   const StockCheckView({super.key});
@@ -90,7 +91,7 @@ class _StockCheckViewState extends State<StockCheckView> {
           Container(
             color: AppColors.surface,
             padding: const EdgeInsets.all(12),
-            child: TextField(
+            child: TextEntry(
               controller: _searchController,
               decoration: InputDecoration(
                 hintText: '商品名・商品コードで探す',

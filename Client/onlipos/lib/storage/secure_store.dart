@@ -29,7 +29,9 @@ class SecureStore {
 
   static SecureBackend _select() {
     if (!kIsWeb && OnLiPosOS.isRunning) {
-      if (OnLiPosOS.isLive) return MemorySecureBackend();
+      if (OnLiPosOS.isLive || OnLiPosOS.isInstaller) {
+        return MemorySecureBackend();
+      }
       final key = OnLiPosOS.storeKeyFile;
       if (key == null) {
         throw const SecureStoreUnavailable(

@@ -5,6 +5,7 @@ import 'package:onlipos/api/pos_api_client.dart';
 import 'package:onlipos/login/employee_auth_dialog.dart';
 import 'package:onlipos/operations/common.dart';
 import 'package:onlipos/sale/sale_extras_api.dart';
+import 'package:onlipos/ui/text_entry.dart';
 
 class VoidSaleView extends StatefulWidget {
   const VoidSaleView({super.key, required this.employeeId});
@@ -59,7 +60,7 @@ class _VoidSaleViewState extends State<VoidSaleView> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('${yen(sale['total_amount'] as num?)} の会計を取り消す'),
-        content: TextField(
+        content: TextEntry(
           controller: controller,
           decoration: const InputDecoration(
             labelText: '取り消す理由',

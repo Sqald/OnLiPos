@@ -3,13 +3,14 @@
 /// 画面のキーボード（タッチキーボード）を出さないよう、OSから文字入力欄に見えない部品として作っている
 /// （Windows は `TextInputType.none` を指定しても、文字入力欄に触れるとキーボードを出す）。
 /// 入力は、テンキー（[NumPad]）・つないだキーボード・バーコードリーダーから受け取る。
-/// 英字などが必要な欄は [allowKeyboard] にすると、右端のボタンで画面のキーボードに切り替えられる。
+/// 英字などが必要な欄は [allowKeyboard] にすると、右端の ⌨ ボタンでアプリの画面キーボード（[ScreenKeyboard]）を出せる。
 library;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/ui/app_theme.dart';
+import 'package:onlipos/ui/screen_keyboard.dart';
 
 /// テンキーとキーボードで共通の、1文字ずつの入力
 class KeyInput {
@@ -130,10 +131,9 @@ class KeyField extends StatefulWidget {
   State<KeyField> createState() => _KeyFieldState();
 }
 
-class _KeyFieldState extends State<KeyField> {
+class _KeyFieldState extends State<KeyField> implements ScreenKeyboardTarget {
   FocusNode? _ownFocus;
-  final _softFocus = FocusNode();
-  bool _soft = false;
+  ScreenKeyboard get _keyboard => ScreenKeyboard.instance;
 
   FocusNode get _focus => widget.focusNode ?? (_ownFocus ??= FocusNode());
 
@@ -141,7 +141,13 @@ class _KeyFieldState extends State<KeyField> {
   void initState() {
     super.initState();
     _focus.addListener(_refresh);
+    _focus.addListener(_focusChanged);
     widget.controller.addListener(_refresh);
+    _keyboard.addListener(_refresh);
+  }
+
+  void _focusChanged() {
+    if (_focus.hasFocus && widget.allowKeyboard) _keyboard.follow(this);
   }
 
   @override
@@ -149,7 +155,9 @@ class _KeyFieldState extends State<KeyField> {
     super.didUpdateWidget(old);
     if (old.focusNode != widget.focusNode) {
       (old.focusNode ?? _ownFocus)?.removeListener(_refresh);
+      (old.focusNode ?? _ownFocus)?.removeListener(_focusChanged);
       _focus.addListener(_refresh);
+      _focus.addListener(_focusChanged);
     }
     if (old.controller != widget.controller) {
       old.controller.removeListener(_refresh);
@@ -160,9 +168,11 @@ class _KeyFieldState extends State<KeyField> {
   @override
   void dispose() {
     _focus.removeListener(_refresh);
+    _focus.removeListener(_focusChanged);
     widget.controller.removeListener(_refresh);
+    _keyboard.removeListener(_refresh);
+    _keyboard.close(this);
     _ownFocus?.dispose();
-    _softFocus.dispose();
     super.dispose();
   }
 
@@ -225,18 +235,48 @@ class _KeyFieldState extends State<KeyField> {
     return KeyEventResult.handled;
   }
 
+  // ---- ScreenKeyboardTarget ----
+
+  @override
+  TextEditingController get keyboardController => widget.controller;
+
+  @override
+  bool get keyboardAllowsKana => false;
+
+  @override
+  ScreenKeyboardLayout get keyboardInitialLayout =>
+      ScreenKeyboardLayout.alphabet;
+
+  @override
+  BuildContext? get keyboardFieldContext => mounted ? context : null;
+
+  @override
+  void keyboardInsert(String text) => _type(text);
+
+  @override
+  void keyboardBackspace() {
+    KeyInput.backspace(widget.controller);
+    _changed();
+  }
+
+  @override
+  void keyboardSubmit() {
+    _keyboard.close(this);
+    widget.onSubmitted?.call(widget.controller.text);
+  }
+
+  bool get _keyboardOpen => _keyboard.isOpenFor(this);
+
   void _toggleKeyboard() {
-    setState(() => _soft = !_soft);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) (_soft ? _softFocus : _focus).requestFocus();
-    });
+    _focus.requestFocus();
+    _keyboard.toggle(this);
   }
 
   InputDecoration get _decoration => widget.allowKeyboard
       ? widget.decoration.copyWith(
           suffixIcon: IconButton(
-            tooltip: _soft ? '画面のキーボードを閉じる' : '文字のキーボードで入力',
-            icon: Icon(_soft ? Icons.keyboard_hide : Icons.keyboard),
+            tooltip: _keyboardOpen ? '画面のキーボードを閉じる' : '画面のキーボードで入力',
+            icon: Icon(_keyboardOpen ? Icons.keyboard_hide : Icons.keyboard),
             onPressed: _toggleKeyboard,
           ),
         )
@@ -244,23 +284,6 @@ class _KeyFieldState extends State<KeyField> {
 
   @override
   Widget build(BuildContext context) {
-    if (_soft) {
-      return TextField(
-        controller: widget.controller,
-        focusNode: _softFocus,
-        obscureText: widget.obscureText,
-        autocorrect: false,
-        enableSuggestions: false,
-        keyboardType: TextInputType.visiblePassword,
-        maxLength: widget.maxLength,
-        style: widget.style,
-        textAlign: widget.textAlign,
-        decoration: _decoration.copyWith(counterText: ''),
-        onChanged: widget.onChanged,
-        onSubmitted: widget.onSubmitted,
-      );
-    }
-
     final theme = Theme.of(context);
     final style = theme.textTheme.bodyLarge!.merge(widget.style);
     final text = widget.controller.text;
