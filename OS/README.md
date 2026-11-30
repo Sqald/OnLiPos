@@ -38,7 +38,7 @@
 
 ```bash
 # Client の .deb（Linux 版をビルドしてから）
-OS/client-deb/build-deb.sh Client/onlipos/build/linux/x64/release/bundle 1.1.3 dist/onlipos-client.deb
+OS/client-deb/build-deb.sh Client/onlipos/build/linux/x64/release/bundle 1.2.0 dist/onlipos-client.deb
 # ISO（Debian 13 のコンテナで root として）
 docker run --rm --privileged -v "$PWD:/src" debian:trixie \
   bash /src/OS/build.sh --client-deb /src/dist/onlipos-client.deb --out /src/out
