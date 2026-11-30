@@ -73,6 +73,11 @@ fonts-dejavu-core
 locales
 tzdata
 
+# カメラでの QR 読み取り（Client が gst-launch-1.0 で USB カメラの映像を受け取る）
+gstreamer1.0-tools
+gstreamer1.0-plugins-base
+gstreamer1.0-plugins-good
+
 # ネットワーク
 network-manager
 wpasupplicant

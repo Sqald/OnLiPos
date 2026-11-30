@@ -365,18 +365,22 @@ class _ReturnRefundViewState extends State<ReturnRefundView> {
                     digitsOnly: false,
                     allowKeyboard: true,
                     maxLength: 120,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'レシート番号',
-                      hintText: 'レシートのQRを読み取れます',
+                      hintText: CameraScan.available
+                          ? 'レシートのQRを読み取れます'
+                          : scannerHint,
                     ),
                     onSubmitted: (_) => _twoAuthenticated ? _loadSale() : null,
                   ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: _openQrScanner,
-                  icon: const Icon(Icons.qr_code_scanner),
-                  label: const Text('QRを読み取る'),
-                ),
+                // カメラで読めない端末では出さない（QR 対応のバーコードリーダーで入力欄に読める）
+                if (CameraScan.available)
+                  OutlinedButton.icon(
+                    onPressed: _openQrScanner,
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: const Text('QRを読み取る'),
+                  ),
                 ElevatedButton.icon(
                   onPressed: _saleLoading || !_twoAuthenticated
                       ? null
