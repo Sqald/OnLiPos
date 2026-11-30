@@ -2,21 +2,26 @@
 # OnLiPosOS のインストーラー（書き込む部分）。画面は OnLiPos Client のインストール画面
 # （USB 起動の「Install OnLiPosOS」で、Client が ONLIPOSOS_MODE=install で立ち上がる）が受け持つ。
 #
-#   onliposos-install info          書き込めるディスクと TPM の有無を JSON で出す
-#   onliposos-install run <disk>    <disk> に書き込む（中身はすべて消える）。進み具合を1行ずつ出す:
+#   onliposos-install info          書き込めるディスク（いまの中身の一覧つき）と TPM の有無を JSON で出す
+#   onliposos-install run <disk> [<disk2>]
+#                                   <disk> に書き込む（中身はすべて消える）。2台なら同じ中身を持たせる（ミラー、RAID1）。
+#                                   進み具合を1行ずつ出す:
 #                                     STEP <番号>/<全体> <説明>
 #                                     RECOVERY <回復キー>   （TPM で暗号化したとき）
 #                                     DONE                   （終わった）
 #                                     ERROR <理由>           （失敗した。終了コードも 1）
-#   onliposos-install auto          起動時の onliposos.autoinstall=<disk> へ確認なしで入れて電源を切る（CI の試験用）
+#   onliposos-install auto          起動時の onliposos.autoinstall=<disk>[,<disk2>] へ確認なしで入れて電源を切る（CI の試験用）
 #
 # ディスクの分け方（GPT）
 #   1: BIOS 起動用 1MiB / 2: EFI 512MiB / 3: /boot 1GiB（ext4）/ 4: 残り（LUKS2 + btrfs: @ = /, @data = /var/lib/onliposos）
+# ミラーのときは両方のディスクを同じに分け、/boot は mdadm の RAID1、4 は btrfs の RAID1（データもメタデータも）。
+# EFI は両方のディスクに入れる（片方が壊れても、もう片方から起動できる）。
 set -euo pipefail
 
 SQUASHFS=/run/live/medium/live/filesystem.squashfs
 TARGET=/target
 MAPPER=onliposos-root
+MD_BOOT=/dev/md/onliposos-boot
 LOG=/var/log/onliposos-install.log
 MIN_BYTES=$((8 * 1024 * 1024 * 1024))
 STEPS=5
@@ -33,12 +38,15 @@ live_disk() {
   echo "/dev/${parent:-$(basename "$src")}"
 }
 
-# 書き込めるディスク（USB メモリ・読み取り専用・小さすぎるものを除く）
+# 書き込めるディスク（起動中の USB メモリ・読み取り専用・小さすぎるものを除く）と、いまの中身
 disks_json() {
-  lsblk -J -b -dpo NAME,SIZE,TRAN,MODEL,TYPE,RO | jq -c \
+  lsblk -J -b -po NAME,SIZE,TRAN,MODEL,TYPE,RO,FSTYPE,LABEL,PARTLABEL | jq -c \
     --arg skip "$(live_disk)" --argjson min "$MIN_BYTES" \
     '[.blockdevices[] | select(.type == "disk" and (.ro | not) and .name != $skip and .size >= $min)
-      | {path: .name, bytes: .size, tran: (.tran // ""), model: ((.model // "") | gsub("^\\s+|\\s+$"; ""))}]'
+      | {path: .name, bytes: .size, tran: (.tran // ""), model: ((.model // "") | gsub("^\\s+|\\s+$"; "")),
+         fstype: (.fstype // ""),
+         parts: [(.children // [])[] | select(.type == "part")
+           | {path: .name, bytes: .size, fstype: (.fstype // ""), label: (.label // ""), partlabel: (.partlabel // "")}]}]'
 }
 
 cmd_info() {
@@ -61,12 +69,19 @@ recovery_key() {
 }
 
 cmd_run() {
-  local disk=${1:-}
+  local disks=("$@")
   exec 2>>"$LOG"
-  echo "== OnLiPosOS install $(date '+%F %T') → $disk" >>"$LOG"
-  [ -n "$disk" ] && [ -b "$disk" ] || die "ディスク（$disk）が見つかりません。"
-  disks_json | jq -e --arg d "$disk" 'any(.[]; .path == $d)' >/dev/null \
-    || die "$disk には書き込めません（起動中の USB メモリか、小さすぎるディスクです）。"
+  echo "== OnLiPosOS install $(date '+%F %T') → ${disks[*]}" >>"$LOG"
+  [ ${#disks[@]} -ge 1 ] && [ ${#disks[@]} -le 2 ] || die "ディスクは1台か2台を選んでください。"
+  local mirror=false
+  [ ${#disks[@]} -eq 2 ] && mirror=true
+  if $mirror && [ "${disks[0]}" = "${disks[1]}" ]; then die "ミラーには別々のディスクを2台選んでください。"; fi
+  local d
+  for d in "${disks[@]}"; do
+    [ -b "$d" ] || die "ディスク（$d）が見つかりません。"
+    disks_json | jq -e --arg d "$d" 'any(.[]; .path == $d)' >/dev/null \
+      || die "$d には書き込めません（起動中の USB メモリか、小さすぎるディスクです）。"
+  done
   [ -f "$SQUASHFS" ] || die "USB メモリの中身（$SQUASHFS）が見つかりません。"
   trap 'die "途中でエラーが起きました（$BASH_COMMAND）。詳しい記録: $LOG"' ERR
 
@@ -76,35 +91,69 @@ cmd_run() {
   step 1 "ディスクを準備しています"
   swapoff -a || true
   umount -R "$TARGET" 2>/dev/null || true
-  cryptsetup close "$MAPPER" 2>/dev/null || true
-  wipefs -af "$disk" >>"$LOG"
-  sgdisk --zap-all "$disk" >>"$LOG"
-  sgdisk -n1:0:+1M -t1:ef02 -c1:bios \
-         -n2:0:+512M -t2:ef00 -c2:EFI \
-         -n3:0:+1G -t3:8300 -c3:boot \
-         -n4:0:0 -t4:8304 -c4:onliposos "$disk" >>"$LOG"
-  partprobe "$disk" || true
+  for d in "$MAPPER" "${MAPPER}2"; do cryptsetup close "$d" 2>/dev/null || true; done
+  mdadm --stop "$MD_BOOT" 2>/dev/null || true
+  local boot_type=8300
+  $mirror && boot_type=fd00
+  for d in "${disks[@]}"; do
+    # 前に入っていたミラーの印も消す
+    mdadm --zero-superblock "$(part "$d" 3)" 2>/dev/null || true
+    wipefs -af "$d" >>"$LOG"
+    sgdisk --zap-all "$d" >>"$LOG"
+    sgdisk -n1:0:+1M -t1:ef02 -c1:bios \
+           -n2:0:+512M -t2:ef00 -c2:EFI \
+           -n3:0:+1G -t3:$boot_type -c3:boot \
+           -n4:0:0 -t4:8304 -c4:onliposos "$d" >>"$LOG"
+    partprobe "$d" || true
+  done
   udevadm settle
   sleep 1
 
-  local efi boot root dev
-  efi=$(part "$disk" 2); boot=$(part "$disk" 3); root=$(part "$disk" 4)
-  mkfs.vfat -F32 -n ONLIPOS-EFI "$efi" >>"$LOG"
+  local efis=() roots=() i
+  for d in "${disks[@]}"; do efis+=("$(part "$d" 2)"); roots+=("$(part "$d" 4)"); done
+  for i in "${!efis[@]}"; do
+    # 同じ場所に前の中身の印が残っていると、別のものとして見つかってしまう
+    wipefs -af "${efis[$i]}" "$(part "${disks[$i]}" 3)" "${roots[$i]}" >>"$LOG" 2>&1 || true
+    # FAT のラベルは11文字まで
+    local label=ONLIPOS-EFI
+    [ "$i" -gt 0 ] && label=ONLIPOS-EF$((i + 1))
+    mkfs.vfat -F32 -n "$label" "${efis[$i]}" >>"$LOG"
+  done
+  local boot
+  if $mirror; then
+    # /boot は mdadm の RAID1（GRUB は片方だけでも読める）
+    mdadm --create "$MD_BOOT" --run --level=1 --raid-devices=2 --metadata=1.2 --homehost=onliposos \
+      "$(part "${disks[0]}" 3)" "$(part "${disks[1]}" 3)" >>"$LOG" 2>&1
+    boot=$MD_BOOT
+  else
+    boot=$(part "${disks[0]}" 3)
+  fi
   mkfs.ext4 -q -F -L onliposos-boot "$boot"
 
+  local devs=() name
   if $use_tpm; then
     step 2 "ディスクを暗号化しています"
     recovery=$(recovery_key)
-    printf '%s' "$recovery" | cryptsetup luksFormat --type luks2 --batch-mode --key-file=- "$root"
-    printf '%s' "$recovery" | cryptsetup open --key-file=- "$root" "$MAPPER"
-    # 起動時は TPM が自動で開く（Secure Boot の状態が変わると開かず、回復キーを聞かれる）
-    printf '%s' "$recovery" | clevis luks bind -y -k - -d "$root" tpm2 '{"pcr_bank":"sha256","pcr_ids":"7"}' >>"$LOG"
-    dev=/dev/mapper/$MAPPER
+    for i in "${!roots[@]}"; do
+      name=$MAPPER
+      [ "$i" -gt 0 ] && name=${MAPPER}$((i + 1))
+      printf '%s' "$recovery" | cryptsetup luksFormat --type luks2 --batch-mode --key-file=- "${roots[$i]}"
+      printf '%s' "$recovery" | cryptsetup open --key-file=- "${roots[$i]}" "$name"
+      # 起動時は TPM が自動で開く（Secure Boot の状態が変わると開かず、回復キーを聞かれる）
+      printf '%s' "$recovery" | clevis luks bind -y -k - -d "${roots[$i]}" tpm2 '{"pcr_bank":"sha256","pcr_ids":"7"}' >>"$LOG"
+      devs+=("/dev/mapper/$name")
+    done
   else
     step 2 "ディスクを用意しています（TPM がないので暗号化しません）"
-    dev=$root
+    devs=("${roots[@]}")
   fi
-  mkfs.btrfs -q -f -L onliposos "$dev"
+  if $mirror; then
+    mkfs.btrfs -q -f -L onliposos -m raid1 -d raid1 "${devs[@]}"
+    btrfs device scan >>"$LOG" 2>&1 || true
+  else
+    mkfs.btrfs -q -f -L onliposos "${devs[0]}"
+  fi
+  local dev=${devs[0]}
 
   mkdir -p "$TARGET"
   mount "$dev" "$TARGET"
@@ -127,23 +176,59 @@ cmd_run() {
   rmdir "$tmp"
   mount "$boot" "$TARGET/boot"
   mkdir -p "$TARGET/boot/efi" "$TARGET/var/lib/onliposos"
-  mount "$efi" "$TARGET/boot/efi"
+  mount "${efis[0]}" "$TARGET/boot/efi"
+  if $mirror; then
+    mkdir -p "$TARGET/boot/efi2"
+    mount "${efis[1]}" "$TARGET/boot/efi2"
+  fi
   mount -o "subvol=@data,$opts" "$dev" "$TARGET/var/lib/onliposos"
 
   step 4 "起動の設定をしています"
-  local fsuuid
+  local fsuuid fsopts=$opts
   fsuuid=$(blkid -s UUID -o value "$dev")
-  cat >"$TARGET/etc/fstab" <<EOF
-# OnLiPosOS
-UUID=$fsuuid  /                     btrfs  subvol=@,$opts      0 0
-UUID=$fsuuid  /var/lib/onliposos    btrfs  subvol=@data,$opts  0 0
-UUID=$(blkid -s UUID -o value "$boot")  /boot  ext4  defaults,noatime  0 2
-UUID=$(blkid -s UUID -o value "$efi")  /boot/efi  vfat  umask=0077  0 1
-EOF
+  # ミラーは片方のディスクが壊れても起動できるようにする
+  $mirror && fsopts=$opts,degraded
+  {
+    echo "# OnLiPosOS"
+    echo "UUID=$fsuuid  /                     btrfs  subvol=@,$fsopts      0 0"
+    echo "UUID=$fsuuid  /var/lib/onliposos    btrfs  subvol=@data,$fsopts  0 0"
+    # ミラーの /boot（mdadm）は、片方だけだと少し待ってから組み立てられる。待つ間も起動を止めない
+    if $mirror; then
+      echo "UUID=$(blkid -s UUID -o value "$boot")  /boot  ext4  defaults,noatime,nofail,x-systemd.device-timeout=60s  0 2"
+    else
+      echo "UUID=$(blkid -s UUID -o value "$boot")  /boot  ext4  defaults,noatime  0 2"
+    fi
+    echo "UUID=$(blkid -s UUID -o value "${efis[0]}")  /boot/efi  vfat  umask=0077,nofail  0 1"
+    if $mirror; then
+      echo "UUID=$(blkid -s UUID -o value "${efis[1]}")  /boot/efi2  vfat  umask=0077,nofail  0 1"
+    fi
+  } >"$TARGET/etc/fstab"
+  : >"$TARGET/etc/crypttab"
   if $use_tpm; then
-    echo "$MAPPER UUID=$(blkid -s UUID -o value "$root") none luks,discard,initramfs" >"$TARGET/etc/crypttab"
-  else
-    : >"$TARGET/etc/crypttab"
+    local extra=""
+    # ミラーは片方が見つからなくても起動を続ける
+    $mirror && extra=,nofail
+    for i in "${!roots[@]}"; do
+      name=$MAPPER
+      [ "$i" -gt 0 ] && name=${MAPPER}$((i + 1))
+      echo "$name UUID=$(blkid -s UUID -o value "${roots[$i]}") none luks,discard,initramfs$extra" >>"$TARGET/etc/crypttab"
+    done
+  fi
+  if $mirror; then
+    mkdir -p "$TARGET/etc/mdadm"
+    mdadm --detail --scan >>"$TARGET/etc/mdadm/mdadm.conf"
+    # btrfs の RAID1 は、片方が無いときは degraded を付けないと起動できない
+    {
+      echo "# OnLiPosOS（ミラー）: 片方のディスクが壊れても起動する"
+      echo 'GRUB_CMDLINE_LINUX="rootflags=subvol=@,degraded"'
+    } >"$TARGET/etc/default/grub.d/onliposos-mirror.cfg"
+    echo "MIRROR=1" >>"$TARGET/etc/onliposos-release"
+  fi
+
+  # 試験用の自動インストール: 入れた OS の起動の記録もシリアルに出す
+  if [ -n "${ONLIPOSOS_TEST_CONSOLE:-}" ]; then
+    echo 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT console=tty0 console=ttyS0 systemd.journald.forward_to_console=1"' \
+      >"$TARGET/etc/default/grub.d/zz-onliposos-test.cfg"
   fi
 
   # USB 起動のときだけ使うもの（インストーラーの権限・Live 用の起動処理）を外す
@@ -157,13 +242,21 @@ EOF
   # UEFI（Secure Boot 対応の署名つき）と BIOS の両方から起動できるようにする
   chroot "$TARGET" grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=debian --uefi-secure-boot --no-nvram >>"$LOG" 2>&1
   chroot "$TARGET" grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable >>"$LOG" 2>&1
-  chroot "$TARGET" grub-install --target=i386-pc "$disk" >>"$LOG" 2>&1
+  if $mirror; then
+    chroot "$TARGET" grub-install --target=x86_64-efi --efi-directory=/boot/efi2 --uefi-secure-boot --removable --no-nvram >>"$LOG" 2>&1
+  fi
+  for d in "${disks[@]}"; do
+    chroot "$TARGET" grub-install --target=i386-pc "$d" >>"$LOG" 2>&1
+  done
   chroot "$TARGET" update-grub >>"$LOG" 2>&1
 
   step 5 "仕上げています"
   sync
   umount -R "$TARGET"
-  $use_tpm && cryptsetup close "$MAPPER"
+  if $use_tpm; then
+    for d in "$MAPPER" "${MAPPER}2"; do cryptsetup close "$d" 2>/dev/null || true; done
+  fi
+  if $mirror; then mdadm --stop "$MD_BOOT" >>"$LOG" 2>&1 || true; fi
   trap - ERR
 
   [ -n "$recovery" ] && echo "RECOVERY $recovery"
@@ -179,7 +272,12 @@ cmd_auto() {
     esac
   done
   [ -n "$disk" ] || { echo "onliposos.autoinstall がありません" >&2; exit 2; }
-  ( cmd_run "$disk" ) || true
+  # 2台（ミラー）は「,」で区切る。
+  # 「|| true」などの条件の中で呼ぶと、bash はエラーで止まらなくなる（失敗しても続けてしまう）ので、
+  # エラーで止まる設定のまま別のシェルで動かし、終了コードだけを受け取る
+  set +e
+  ( set -e; IFS=,; ONLIPOSOS_TEST_CONSOLE=1 cmd_run $disk )
+  set -e
   # 試験用: 記録をシリアルに出してから電源を切る
   cat "$LOG" >/dev/ttyS0 2>/dev/null || true
   systemctl poweroff

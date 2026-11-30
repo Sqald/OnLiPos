@@ -5,6 +5,9 @@
 #  1. live    : USB 起動（UEFI）。起動メニュー → 起動ロゴ → Client（お試し中）
 #  2. install : インストーラーを確認なしで動かし（onliposos.autoinstall）、仮想ディスクへ入れる。TPM あり
 #  3. disk    : 入れたディスクから起動（UEFI + TPM でディスクを自動で開く）→ Client
+#  4. mirror  : 2台のディスクへミラーで入れる → 両方つないで起動 → 1台目を外して残りの1台だけで起動
+#  5. persist : 4GB の USB メモリに書いた ISO を「save to USB」で起動（保存用の領域を作って再起動）
+#               → もう一度起動して保存ありで動くか、BIOS（レガシー）でも起動できるか
 #
 # 必要なもの: qemu-system-x86, ovmf, swtpm, socat, xorriso, python3-pil
 set -euo pipefail
@@ -18,7 +21,7 @@ code=/usr/share/OVMF/OVMF_CODE_4M.fd
 vars_src=/usr/share/OVMF/OVMF_VARS_4M.fd
 [ -f "$code" ] || { code=/usr/share/OVMF/OVMF_CODE.fd; vars_src=/usr/share/OVMF/OVMF_VARS.fd; }
 cp "$vars_src" "$work/vars.fd"
-qemu-img create -f qcow2 "$work/disk.qcow2" 32G >/dev/null
+for d in disk m1 m2; do qemu-img create -f qcow2 "$work/$d.qcow2" 32G >/dev/null; done
 
 # TPM（swtpm）は QEMU が終わると一緒に終わるので、起動のたびに立ち上げる（中身は同じ場所に残る）
 mkdir -p "$work/tpm"
@@ -36,8 +39,8 @@ common=("${accel[@]}"
   -drive if=pflash,format=raw,file="$work/vars.fd"
   -chardev socket,id=chrtpm,path="$work/tpm.sock" -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0
   -device virtio-vga -display none -device virtio-keyboard-pci -device virtio-tablet-pci
-  -nic user,model=virtio-net-pci
-  -drive file="$work/disk.qcow2",if=virtio,format=qcow2)
+  -nic user,model=virtio-net-pci)
+drive() { echo "-drive file=$work/$1.qcow2,if=virtio,format=qcow2"; }
 
 shot() {  # shot <名前>
   echo "screendump $work/$1.ppm" | socat - UNIX-CONNECT:"$work/mon.sock" >/dev/null
@@ -64,49 +67,104 @@ run() {  # run <名前> <待つ秒数...> -- <QEMU の追加引数>
 }
 
 echo "== 1. live"
-run live 8 14 30 60 120 -- -cdrom "$iso"
+run live 8 14 30 60 120 -- -cdrom "$iso" $(drive disk)
 
-echo "== 2. install"
 # 本番と同じく USB の shim → GRUB から起動する（TPM の PCR 7 を本番と同じにするため）。
 # 起動メニューだけを「確認なしでインストール」に差し替えた ISO を作る
 xorriso -osirrox on -indev "$iso" -extract /boot/grub/grub.cfg "$work/grub.orig.cfg" >/dev/null 2>&1
-sed -e 's/^set timeout=10/set timeout=1/' \
-    -e 's#onliposos.mode=install#onliposos.mode=install onliposos.autoinstall=/dev/vda console=ttyS0 systemd.journald.forward_to_console=1#' \
-    -e 's/^set default=0/set default=install/' \
-    "$work/grub.orig.cfg" >"$work/grub.cfg"
-grep -q autoinstall "$work/grub.cfg" || { echo "起動メニューを書き換えられませんでした" >&2; exit 1; }
-xorriso -indev "$iso" -outdev "$work/install.iso" -boot_image any replay \
-  -map "$work/grub.cfg" /boot/grub/grub.cfg >/dev/null 2>&1
-rm -f "$work/mon.sock"
-start_tpm
-qemu-system-x86_64 "${common[@]}" -monitor unix:"$work/mon.sock",server,nowait -serial file:"$out/install-serial.log" \
-  -cdrom "$work/install.iso" &
-pid=$!
-for i in $(seq 1 120); do  # 最大20分
-  sleep 10
-  kill -0 $pid 2>/dev/null || break
-  [ $((i % 6)) -eq 3 ] && shot "install-$((i * 10))s"
-done
-if kill -0 $pid 2>/dev/null; then
-  shot install-timeout; echo quit | socat - UNIX-CONNECT:"$work/mon.sock" >/dev/null || true
-  echo "インストールが20分で終わりませんでした" >&2; exit 1
-fi
-wait $pid || true
-if ! grep -q "インストールが終わりました" "$out/install-serial.log"; then
-  echo "インストールに失敗しました（install-serial.log を確認）" >&2; exit 1
-fi
 
-echo "== 3. disk"
-run disk 6 12 20 45 90 150 --
+install_to() {  # install_to <名前> <onliposos.autoinstall の値> <ディスク...>
+  local name=$1 target=$2; shift 2
+  sed -e 's/^set timeout=10/set timeout=1/' \
+      -e "s#onliposos.mode=install#onliposos.mode=install onliposos.autoinstall=$target console=ttyS0 systemd.journald.forward_to_console=1#" \
+      -e 's/^set default=0/set default=install/' \
+      "$work/grub.orig.cfg" >"$work/grub.cfg"
+  grep -q autoinstall "$work/grub.cfg" || { echo "起動メニューを書き換えられませんでした" >&2; exit 1; }
+  rm -f "$work/install.iso"
+  xorriso -indev "$iso" -outdev "$work/install.iso" -boot_image any replay \
+    -map "$work/grub.cfg" /boot/grub/grub.cfg >/dev/null 2>&1
+  rm -f "$work/mon.sock"
+  start_tpm
+  local disks=() d
+  for d in "$@"; do disks+=($(drive "$d")); done
+  qemu-system-x86_64 "${common[@]}" -monitor unix:"$work/mon.sock",server,nowait -serial file:"$out/$name-serial.log" \
+    -cdrom "$work/install.iso" "${disks[@]}" &
+  local pid=$! i
+  for i in $(seq 1 120); do  # 最大20分
+    sleep 10
+    kill -0 $pid 2>/dev/null || break
+    [ $((i % 6)) -eq 3 ] && shot "$name-$((i * 10))s"
+  done
+  if kill -0 $pid 2>/dev/null; then
+    shot "$name-timeout"; echo quit | socat - UNIX-CONNECT:"$work/mon.sock" >/dev/null || true
+    echo "$name: インストールが20分で終わりませんでした" >&2; exit 1
+  fi
+  wait $pid || true
+  if ! grep -q "インストールが終わりました" "$out/$name-serial.log"; then
+    echo "$name: インストールに失敗しました（$name-serial.log を確認）" >&2; exit 1
+  fi
+}
 
 # TPM でディスクが開き、Client（明るい画面）まで進んだか
-python3 - "$out/disk-150s.png" <<'PY'
+check_client() {  # check_client <画面>
+  python3 - "$out/$1" <<'PY'
 import sys
 from PIL import Image
 im = Image.open(sys.argv[1]).convert("RGB").resize((160, 100))
 light = sum(1 for p in im.getdata() if min(p) > 220) / (160 * 100)
-print(f"light pixels: {light:.0%}")
-sys.exit(0 if light > 0.3 else "ディスクから起動して Client が表示されませんでした（disk-150s.png を確認）")
+print(f"{sys.argv[1]}: light pixels {light:.0%}")
+sys.exit(0 if light > 0.3 else f"ディスクから起動して Client が表示されませんでした（{sys.argv[1]} を確認）")
 PY
+}
+
+echo "== 2. install"
+install_to install /dev/vda disk
+
+echo "== 3. disk"
+run disk 6 12 20 45 90 150 -- $(drive disk)
+check_client disk-150s.png
+
+echo "== 4. mirror"
+# 前の段の起動順（CD がない状態で起動した記録）が残らないよう、UEFI の設定を初めに戻す
+cp "$vars_src" "$work/vars.fd"
+install_to mirror-install /dev/vda,/dev/vdb m1 m2
+run mirror-both 20 90 150 -- $(drive m1) $(drive m2)
+check_client mirror-both-150s.png
+# 1台目が壊れた（外した）ときも、残りの1台で起動する
+run mirror-degraded 20 90 150 240 -- $(drive m2)
+check_client mirror-degraded-240s.png
+
+echo "== 5. persist"
+cp "$vars_src" "$work/vars.fd"
+# USB メモリ（4GB）に ISO を書いたのと同じものを作り、起動メニューを「save to USB」にする
+sed -e 's/^set timeout=10/set timeout=1/' \
+    -e 's#onliposos.persist=1#onliposos.persist=1 console=ttyS0 systemd.journald.forward_to_console=1#' \
+    -e 's/^set default=0/set default=persist/' \
+    "$work/grub.orig.cfg" >"$work/grub.cfg"
+grep -q 'default=persist' "$work/grub.cfg" || { echo "起動メニューを書き換えられませんでした" >&2; exit 1; }
+rm -f "$work/usb.img"
+xorriso -indev "$iso" -outdev "$work/usb.img" -boot_image any replay \
+  -map "$work/grub.cfg" /boot/grub/grub.cfg >/dev/null 2>&1
+truncate -s 4G "$work/usb.img"
+usb=(-drive if=none,id=usb,file="$work/usb.img",format=raw -device qemu-xhci -device usb-storage,drive=usb,bootindex=0)
+# 1回目: 保存用の領域を作って再起動し、保存ありで立ち上がる
+run persist-first 30 120 180 -- "${usb[@]}"
+grep -q "保存用の領域を作りました" "$out/persist-first-serial.log" \
+  || { echo "保存用の領域を作れませんでした（persist-first-serial.log を確認）" >&2; exit 1; }
+grep -q "OnLiPosOS のモード: persistent" "$out/persist-first-serial.log" \
+  || { echo "保存用の領域を作ったあと、保存ありで起動しませんでした" >&2; exit 1; }
+check_client persist-first-180s.png
+# 2回目: そのまま保存ありで起動する
+run persist-again 20 90 -- "${usb[@]}"
+grep -q "OnLiPosOS のモード: persistent" "$out/persist-again-serial.log" \
+  || { echo "2回目の起動で保存ありになりませんでした" >&2; exit 1; }
+check_client persist-again-90s.png
+# BIOS（レガシー）でも起動できる（領域の表を書き換えても壊れていない）
+saved=("${common[@]}")
+common=("${accel[@]}" -device virtio-vga -display none -device virtio-keyboard-pci -device virtio-tablet-pci -nic user,model=virtio-net-pci)
+run persist-bios 20 90 -- "${usb[@]}"
+grep -q "OnLiPosOS のモード: persistent" "$out/persist-bios-serial.log" \
+  || { echo "BIOS で起動できませんでした（persist-bios-serial.log を確認）" >&2; exit 1; }
+common=("${saved[@]}")
 
 ls -la "$out"

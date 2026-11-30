@@ -49,6 +49,7 @@ clevis-tpm2
 clevis-initramfs
 tpm2-tools
 btrfs-progs
+mdadm
 dosfstools
 e2fsprogs
 gdisk

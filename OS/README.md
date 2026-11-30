@@ -8,9 +8,10 @@
 1. GitHub Actions の「OnLiPosOS」で作った `onliposos-<版>-amd64.iso` を、balenaEtcher や Rufus（DD モード）で USB メモリに書く
 2. PC を USB メモリから起動し、メニューを選ぶ
    - **Try OnLiPosOS**: 入れずに試す。端末の登録などはメモリにだけ持ち、再起動すると消える（画面下に「お試し中」）
-   - **Install OnLiPosOS**: 内蔵ディスクへ入れる（ディスクの中身はすべて消える）。Client のインストール画面を指で操作する
+   - **Try OnLiPosOS (save to USB)**: USB メモリだけで動かし、端末の登録や未送信の会計を USB に残す。初回に USB の空き（1 GB 以上）へ保存用の領域（`onliposos-data`、live-boot の persistence）を作って再起動する。保存用の領域は暗号化しない（端末の秘密の情報の鍵だけは USB の中の鍵で暗号化）。ISO を書き直すと消える
+   - **Install OnLiPosOS**: 内蔵ディスクへ入れる（ディスクの中身はすべて消える）。Client のインストール画面を指で操作する。ディスクごとにいまの中身（Windows など）を表示する。2台選ぶとミラー（RAID1）にでき、片方が壊れても起動する
    - **Try OnLiPosOS (safe graphics)**: 画面が映らないとき
-   - **Try OnLiPosOS (debug)**: 調べるための起動。起動の文字を出し、20 秒ごとと電源を切るときに記録を USB メモリの EFI の領域（`ONLIPOSOS`、FAT）の `onliposos-log/` に書く。`Ctrl+Alt+F9` で管理者のシェル（パスワードなし）
+   - **Try OnLiPosOS (debug)**: 調べるための起動。起動の文字を出し、起動から2分は5秒ごと・そのあとは20秒ごとと電源を切るときに記録を USB メモリの小さい領域（`ONLIPOS-LOG`、FAT。OS の入った大きい方ではない）の `onliposos-log/` に書く。`Ctrl+Alt+F9` で管理者のシェル（パスワードなし）
 3. インストール後は、電源を入れると起動ロゴのあと Client が立ち上がる。精算が終わったら「電源を切る」
 
 ## しくみ
@@ -21,7 +22,7 @@
 | 画面 | sway（Wayland）。窓の大きさは sway が決める（Client は OnLiPosOS では窓の大きさを変えない）。`/usr/lib/onliposos/displays` がレジの画面（作業領域 1）と客用表示の画面（作業領域 2、`OnLiPos 客用表示`）を決める。レジの画面は Client の設定「レジと客用表示の画面を入れ替える」で選び、`/var/lib/onliposos/client/display.conf` に覚える |
 | 起動ロゴ | Plymouth のテーマ `onliposos`（`rootfs/usr/share/plymouth/themes/onliposos`）。USB 起動メニューは GRUB のテーマ（`iso/boot/grub/theme`） |
 | 端末の秘密の情報 | キーリングは使わない。初回起動で作った鍵を TPM に封印（`systemd-creds`、`/etc/credstore.encrypted/onlipos-store-key`）し、Client は `$CREDENTIALS_DIRECTORY` の鍵で `/var/lib/onliposos/client/secure-store` を暗号化する（Client の `lib/storage/secure_store.dart`） |
-| ディスク | GPT: BIOS 起動 / EFI / `/boot`（ext4）/ LUKS2 + btrfs（`@` = `/`、`@data` = `/var/lib/onliposos`）。TPM があれば clevis で自動で開く（PCR 7）。開けないときは、インストール時に表示した回復キーを入力する。TPM がない機種は暗号化しない |
+| ディスク | GPT: BIOS 起動 / EFI / `/boot`（ext4）/ LUKS2 + btrfs（`@` = `/`、`@data` = `/var/lib/onliposos`）。TPM があれば clevis で自動で開く（PCR 7）。開けないときは、インストール時に表示した回復キーを入力する。TPM がない機種は暗号化しない。ミラーは両方のディスクを同じに分け、`/boot` は mdadm RAID1、データは btrfs RAID1（`degraded` 付きで、片方が無くても起動する）、EFI は両方に入れる |
 | 電源 | Client（`pos`）に許すのは電源・再起動・ネットワーク設定だけ（polkit） |
 | 通信 | 外から入る通信はすべて拒否（nftables） |
 | インストール | 画面は Client（`ONLIPOSOS_MODE=install` で `lib/os/installer_view.dart`）。書き込みは `/usr/sbin/onliposos-install`（`info` でディスクと TPM の一覧、`run <disk>` で書き込み、進み具合を `STEP` / `RECOVERY` / `DONE` / `ERROR` の行で返す）を USB 起動のときだけ許した sudo で呼ぶ。記録は `/var/log/onliposos-install.log` |
@@ -36,7 +37,7 @@ OS/client-deb/build-deb.sh Client/onlipos/build/linux/x64/release/bundle 1.1.3 d
 # ISO（Debian 13 のコンテナで root として）
 docker run --rm --privileged -v "$PWD:/src" debian:trixie \
   bash /src/OS/build.sh --client-deb /src/dist/onlipos-client.deb --out /src/out
-# QEMU で試す（お試し起動 → 自動インストール → ディスクから起動。画面を保存する）
+# QEMU で試す（お試し起動 → 自動インストール → ディスクから起動 → ミラー → 保存ありの USB 起動。画面を保存する）
 OS/test/qemu-test.sh out/onliposos-*.iso screenshots
 ```
 

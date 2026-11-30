@@ -1,9 +1,8 @@
-# OnLiPosOS: インストール後の初回起動で、端末の情報を暗号化する鍵を作る
+# OnLiPosOS: インストール後（または保存ありの USB 起動）の初回に、端末の情報を暗号化する鍵を作る
 [Unit]
 Description=OnLiPosOS first boot setup
-ConditionPathExists=!/etc/onliposos/live
 ConditionPathExists=!/etc/credstore.encrypted/onlipos-store-key
-After=local-fs.target tpm2.target systemd-tpm2-setup.service
+After=local-fs.target tpm2.target systemd-tpm2-setup.service onliposos-persist-setup.service
 Before=onliposos-kiosk.service
 
 [Service]

@@ -5,12 +5,92 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+/// ディスクの中の1つの領域（パーティション）
+class DiskPart {
+  const DiskPart({
+    required this.path,
+    required this.bytes,
+    this.fstype = '',
+    this.label = '',
+    this.partLabel = '',
+  });
+
+  factory DiskPart.fromJson(Map<String, dynamic> json) => DiskPart(
+    path: json['path'] as String,
+    bytes: (json['bytes'] as num?)?.toInt() ?? 0,
+    fstype: (json['fstype'] as String?) ?? '',
+    label: (json['label'] as String?) ?? '',
+    partLabel: (json['partlabel'] as String?) ?? '',
+  );
+
+  final String path;
+  final int bytes;
+  final String fstype;
+  final String label;
+  final String partLabel;
+
+  /// 何が入っていそうか（Windows / Linux など / OnLiPosOS）
+  String? get system {
+    final names = '$label $partLabel'.toLowerCase();
+    if (names.contains('onliposos') || label.startsWith('ONLIPOS-EF')) {
+      return 'OnLiPosOS';
+    }
+    if (fstype == 'BitLocker') return 'Windows（BitLocker で暗号化）';
+    if (fstype == 'ntfs' || partLabel.startsWith('Microsoft')) {
+      return 'Windows';
+    }
+    if (const {
+      'ext2',
+      'ext3',
+      'ext4',
+      'btrfs',
+      'xfs',
+      'swap',
+      'crypto_LUKS',
+      'linux_raid_member',
+      'LVM2_member',
+    }.contains(fstype)) {
+      return 'Linux など';
+    }
+    return null;
+  }
+
+  String get description {
+    final kind = switch (fstype) {
+      '' => '中身不明',
+      'vfat' => 'FAT（EFI など）',
+      'ntfs' => 'NTFS',
+      'BitLocker' => 'BitLocker',
+      'crypto_LUKS' => '暗号化（LUKS）',
+      'swap' => 'スワップ',
+      'linux_raid_member' => 'RAID',
+      _ => fstype,
+    };
+    final name = label.isNotEmpty ? label : partLabel;
+    return [
+      formatBytes(bytes),
+      kind,
+      if (name.isNotEmpty) '「$name」',
+    ].join('  ');
+  }
+}
+
+String formatBytes(int bytes) {
+  final gb = bytes / 1000 / 1000 / 1000;
+  if (gb >= 1000) return '${(gb / 1000).toStringAsFixed(1)} TB';
+  if (gb >= 10) return '${gb.toStringAsFixed(0)} GB';
+  if (gb >= 1) return '${gb.toStringAsFixed(1)} GB';
+  return '${(bytes / 1000 / 1000).toStringAsFixed(0)} MB';
+}
+
 class InstallDisk {
   const InstallDisk({
     required this.path,
     required this.bytes,
     this.model = '',
     this.transport = '',
+    this.fstype = '',
+    this.parts = const [],
   });
 
   factory InstallDisk.fromJson(Map<String, dynamic> json) => InstallDisk(
@@ -18,6 +98,11 @@ class InstallDisk {
     bytes: (json['bytes'] as num).toInt(),
     model: (json['model'] as String?) ?? '',
     transport: (json['tran'] as String?) ?? '',
+    fstype: (json['fstype'] as String?) ?? '',
+    parts: [
+      for (final p in (json['parts'] as List? ?? const []))
+        DiskPart.fromJson(p as Map<String, dynamic>),
+    ],
   );
 
   final String path;
@@ -27,12 +112,11 @@ class InstallDisk {
   /// nvme / sata / usb など
   final String transport;
 
-  String get sizeLabel {
-    final gb = bytes / 1000 / 1000 / 1000;
-    return gb >= 1000
-        ? '${(gb / 1000).toStringAsFixed(1)} TB'
-        : '${gb.toStringAsFixed(0)} GB';
-  }
+  /// 領域に分けずにディスク全体を使っているときの中身
+  final String fstype;
+  final List<DiskPart> parts;
+
+  String get sizeLabel => formatBytes(bytes);
 
   String get kindLabel => switch (transport) {
     'nvme' => 'SSD（NVMe）',
@@ -41,6 +125,22 @@ class InstallDisk {
     'mmc' => 'eMMC',
     _ => 'ディスク',
   };
+
+  bool get isEmpty => parts.isEmpty && fstype.isEmpty;
+
+  /// いまの中身のまとめ（例: Windows（BitLocker で暗号化）・Linux など）
+  String get contentsLabel {
+    if (isEmpty) return '空（何も入っていません）';
+    if (parts.isEmpty) return 'ディスク全体: $fstype';
+    final systems = {
+      for (final p in parts)
+        if (p.system != null) p.system!,
+    };
+    // BitLocker の Windows には、ふつうの Windows の領域（予約領域など）も含まれる
+    if (systems.contains('Windows（BitLocker で暗号化）')) systems.remove('Windows');
+    final summary = systems.isEmpty ? '中身不明' : systems.join('・');
+    return '$summary・領域 ${parts.length} 個';
+  }
 }
 
 class InstallerInfo {
@@ -105,7 +205,9 @@ class InstallFailed extends InstallEvent {
 /// インストーラーの呼び出し（テストで差し替える）
 abstract class InstallerBackend {
   Future<InstallerInfo> info();
-  Stream<InstallEvent> run(String disk);
+
+  /// 2台なら同じ中身を持たせる（ミラー）
+  Stream<InstallEvent> run(List<String> disks);
 
   static InstallerBackend instance = const ProcessInstallerBackend();
 }
@@ -128,8 +230,13 @@ class ProcessInstallerBackend implements InstallerBackend {
   }
 
   @override
-  Stream<InstallEvent> run(String disk) async* {
-    final process = await Process.start('sudo', ['-n', _command, 'run', disk]);
+  Stream<InstallEvent> run(List<String> disks) async* {
+    final process = await Process.start('sudo', [
+      '-n',
+      _command,
+      'run',
+      ...disks,
+    ]);
     unawaited(process.stderr.drain<void>());
     var finished = false;
     await for (final line

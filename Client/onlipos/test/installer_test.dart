@@ -18,20 +18,43 @@ class _FakeBackend implements InstallerBackend {
       model: 'Samsung SSD',
       transport: 'nvme',
     ),
-    InstallDisk(path: '/dev/sda', bytes: 1000204886016, transport: 'sata'),
+    InstallDisk(
+      path: '/dev/sda',
+      bytes: 1000204886016,
+      transport: 'sata',
+      parts: [
+        DiskPart(
+          path: '/dev/sda1',
+          bytes: 104857600,
+          fstype: 'vfat',
+          partLabel: 'EFI system partition',
+        ),
+        DiskPart(
+          path: '/dev/sda2',
+          bytes: 16777216,
+          partLabel: 'Microsoft reserved partition',
+        ),
+        DiskPart(
+          path: '/dev/sda3',
+          bytes: 999000000000,
+          fstype: 'BitLocker',
+          label: 'C:',
+        ),
+      ],
+    ),
   ];
 
   final bool tpm;
   final List<InstallDisk> disks;
   final List<InstallEvent>? events;
-  String? installedTo;
+  List<String>? installedTo;
 
   @override
   Future<InstallerInfo> info() async => InstallerInfo(tpm: tpm, disks: disks);
 
   @override
-  Stream<InstallEvent> run(String disk) async* {
-    installedTo = disk;
+  Stream<InstallEvent> run(List<String> disks) async* {
+    installedTo = disks;
     for (final event
         in events ??
             const [
@@ -97,7 +120,7 @@ void main() {
       await tapText(tester, '消して書き込む');
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pumpAndSettle();
-      expect(backend.installedTo, '/dev/sda');
+      expect(backend.installedTo, ['/dev/sda']);
 
       expect(find.text('回復キーを控えてください'), findsOneWidget);
       expect(
@@ -114,6 +137,35 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('いまの中身を見せる（Windows が入っているディスクは赤字）', (tester) async {
+    await pump(tester, _FakeBackend(), const Size(1280, 800));
+    await tapText(tester, '始める');
+    expect(find.text('いまの中身: 空（何も入っていません）'), findsOneWidget);
+    expect(find.text('いまの中身: Windows（BitLocker で暗号化）・領域 3 個'), findsOneWidget);
+    expect(find.text('・999 GB  BitLocker  「C:」'), findsOneWidget);
+  });
+
+  testWidgets('2台を選んでミラーで入れる', (tester) async {
+    final backend = _FakeBackend();
+    await pump(tester, backend, const Size(1280, 800));
+    await tapText(tester, '始める');
+    await tapText(tester, '2台のディスクでミラーにする');
+    final write = find.widgetWithText(ElevatedButton, '消して書き込む');
+    await tapText(tester, 'SSD（NVMe）  256 GB');
+    // 1台だけではまだ書き込めない
+    expect(tester.widget<ElevatedButton>(write).onPressed, isNull);
+    await tapText(tester, 'SSD / HDD（SATA）  1.0 TB');
+    expect(find.textContaining('（2台目）'), findsOneWidget);
+    // 大きさが違うので、小さい方に合わせることを知らせる
+    expect(find.textContaining('大きい方のディスクは 256 GB だけ使います'), findsOneWidget);
+    await tapText(tester, '消して書き込む');
+    expect(find.text('2台のディスクの中身をすべて消して書き込みますか？'), findsOneWidget);
+    await tapText(tester, '消して書き込む');
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(backend.installedTo, ['/dev/nvme0n1', '/dev/sda']);
+  });
 
   testWidgets('TPM がなければ、暗号化しないことを知らせる', (tester) async {
     await pump(tester, _FakeBackend(tpm: false), const Size(1280, 800));

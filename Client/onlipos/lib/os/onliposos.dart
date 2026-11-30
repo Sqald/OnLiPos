@@ -1,7 +1,8 @@
 /// OnLiPosOS（OnLiPos Client だけが動く Linux）の上で動いているかの判定と、OS の操作。
 ///
 /// OnLiPosOS は `/etc/onliposos-release` を置き、キオスクのセッションで次の環境変数を渡す。
-/// - `ONLIPOSOS_MODE`: `installed`（インストール済み） / `live`（USB からのお試し起動） / `install`（インストール画面）
+/// - `ONLIPOSOS_MODE`: `installed`（インストール済み） / `live`（USB からのお試し起動） /
+///   `persistent`（USB から保存ありで起動） / `install`（インストール画面）
 /// - `CREDENTIALS_DIRECTORY`: systemd が TPM から取り出した鍵（`onlipos-store-key`）の置き場所
 library;
 
@@ -33,6 +34,23 @@ class OnLiPosOS {
 
   /// USB からのお試し起動。端末の登録などは再起動すると消える
   static bool get isLive => isRunning && mode == 'live';
+
+  /// USB から保存ありで起動（Try OnLiPosOS (save to USB)）。端末の登録などは USB に残る
+  static bool get isPersistent => isRunning && mode == 'persistent';
+
+  /// 保存ありで起動したのに USB に保存できなかった理由（お試し起動として動いている）
+  static String? get persistError {
+    final value = Platform.environment['ONLIPOSOS_PERSIST_ERROR'];
+    return value == null || value.isEmpty ? null : value;
+  }
+
+  /// 画面に出すモードの名前
+  static String get modeLabel => switch (mode) {
+    'live' => 'お試し中',
+    'persistent' => 'USB で動作中（保存あり）',
+    'install' => 'インストール',
+    _ => '',
+  };
 
   /// USB からのインストールの起動。Client はインストール画面になる
   static bool get isInstaller => isRunning && mode == 'install';

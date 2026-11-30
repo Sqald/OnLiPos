@@ -1,0 +1,15 @@
+# OnLiPosOS: 「Try OnLiPosOS (save to USB)」の初回に、USB メモリの空きへ保存用の領域を作って再起動する
+[Unit]
+Description=OnLiPosOS persistent USB setup
+ConditionKernelCommandLine=onliposos.persist=1
+After=local-fs.target plymouth-start.service
+Before=onliposos-firstboot.service onliposos-kiosk.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/onliposos/persist-setup
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target

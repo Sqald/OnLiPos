@@ -25,7 +25,10 @@ class _InstallerPageState extends State<InstallerPage> {
   _Stage _stage = _Stage.welcome;
   InstallerInfo? _info;
   String? _loadError;
-  InstallDisk? _disk;
+  final List<InstallDisk> _selected = [];
+
+  /// 2台のディスクに同じ中身を持たせる（片方が壊れても動く）
+  bool _mirror = false;
   InstallStep? _step;
   String? _recoveryKey;
   bool _recoveryNoted = false;
@@ -38,14 +41,15 @@ class _InstallerPageState extends State<InstallerPage> {
       _stage = _Stage.disks;
       _info = null;
       _loadError = null;
-      _disk = null;
+      _selected.clear();
+      _mirror = false;
     });
     try {
       final info = await _backend.info();
       if (!mounted) return;
       setState(() {
         _info = info;
-        if (info.disks.length == 1) _disk = info.disks.single;
+        if (info.disks.length == 1) _selected.add(info.disks.single);
       });
     } catch (e) {
       if (mounted) setState(() => _loadError = e.toString());
@@ -53,14 +57,16 @@ class _InstallerPageState extends State<InstallerPage> {
   }
 
   Future<void> _install() async {
-    final disk = _disk;
-    if (disk == null) return;
+    if (!_ready) return;
+    final disks = List<InstallDisk>.of(_selected);
     final ok = await confirm(
       context,
-      title: 'ディスクの中身をすべて消して書き込みますか？',
+      title: disks.length == 2
+          ? '2台のディスクの中身をすべて消して書き込みますか？'
+          : 'ディスクの中身をすべて消して書き込みますか？',
       message:
-          '${disk.kindLabel} ${disk.sizeLabel}  ${disk.model}\n'
-          '（${disk.path}）\n\n'
+          '${disks.map((d) => '・${d.kindLabel} ${d.sizeLabel}  ${d.model}（${d.path}）\n'
+              '　いまの中身: ${d.contentsLabel}').join('\n')}\n\n'
           'Windows などのほかの OS や、保存してあるファイルはすべて消え、元に戻せません。',
       okLabel: '消して書き込む',
       danger: true,
@@ -73,7 +79,7 @@ class _InstallerPageState extends State<InstallerPage> {
       _error = null;
     });
     try {
-      await for (final event in _backend.run(disk.path)) {
+      await for (final event in _backend.run([for (final d in disks) d.path])) {
         if (!mounted) return;
         switch (event) {
           case InstallStep():
@@ -260,63 +266,34 @@ class _InstallerPageState extends State<InstallerPage> {
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 12),
+        if (info.disks.length >= 2) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _mirror,
+            onChanged: (v) => setState(() {
+              _mirror = v;
+              if (!v && _selected.length > 1) {
+                _selected.removeRange(1, _selected.length);
+              }
+            }),
+            title: const Text('2台のディスクでミラーにする'),
+            subtitle: const Text(
+              '2台に同じ中身を書き込み、片方が壊れてももう片方で動き続けます。使える容量は小さい方のディスクと同じです',
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         for (final disk in info.disks)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: Material(
-              color: identical(disk, _disk)
-                  ? AppColors.primarySoft
-                  : AppColors.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(
-                  color: identical(disk, _disk)
-                      ? AppColors.primary
-                      : AppColors.line,
-                  width: identical(disk, _disk) ? 2 : 1,
-                ),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => setState(() => _disk = disk),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    children: [
-                      Icon(
-                        identical(disk, _disk)
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_unchecked,
-                        color: AppColors.primary,
-                      ),
-                      const SizedBox(width: 12),
-                      const Icon(Icons.storage, size: 32),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${disk.kindLabel}  ${disk.sizeLabel}',
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Text(
-                              [
-                                if (disk.model.isNotEmpty) disk.model,
-                                disk.path,
-                              ].join('  '),
-                              style: const TextStyle(color: AppColors.muted),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            child: _diskCard(disk),
+          ),
+        if (_mirror && _selected.length == 2 && _sizeMismatch)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _notice(
+              '2台の大きさが違います。大きい方のディスクは ${formatBytes(_usableBytes)} だけ使います。',
+              warning: true,
             ),
           ),
         const SizedBox(height: 8),
@@ -331,7 +308,7 @@ class _InstallerPageState extends State<InstallerPage> {
         const SizedBox(height: 20),
         _bigButton(
           '消して書き込む',
-          _disk == null ? null : _install,
+          _ready ? _install : null,
           icon: Icons.download,
           danger: true,
         ),
@@ -344,6 +321,122 @@ class _InstallerPageState extends State<InstallerPage> {
           ),
         ),
       ],
+    );
+  }
+
+  bool get _ready => _selected.length == (_mirror ? 2 : 1);
+
+  int get _usableBytes =>
+      _selected.map((d) => d.bytes).reduce((a, b) => a < b ? a : b);
+
+  bool get _sizeMismatch {
+    final sizes = _selected.map((d) => d.bytes).toList();
+    return sizes.length == 2 &&
+        (sizes[0] - sizes[1]).abs() >
+            sizes.reduce((a, b) => a < b ? a : b) / 10;
+  }
+
+  void _toggle(InstallDisk disk) => setState(() {
+    if (!_mirror) {
+      _selected
+        ..clear()
+        ..add(disk);
+    } else if (_selected.contains(disk)) {
+      _selected.remove(disk);
+    } else {
+      // 3台目を選んだら、先に選んだ方を外す
+      if (_selected.length == 2) _selected.removeAt(0);
+      _selected.add(disk);
+    }
+  });
+
+  Widget _diskCard(InstallDisk disk) {
+    final selected = _selected.contains(disk);
+    final order = _selected.indexOf(disk);
+    return Material(
+      color: selected ? AppColors.primarySoft : AppColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: selected ? AppColors.primary : AppColors.line,
+          width: selected ? 2 : 1,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _toggle(disk),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                _mirror
+                    ? (selected
+                          ? Icons.check_box
+                          : Icons.check_box_outline_blank)
+                    : (selected
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked),
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: 12),
+              const Icon(Icons.storage, size: 32),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      [
+                        '${disk.kindLabel}  ${disk.sizeLabel}',
+                        if (_mirror && selected) '（${order + 1}台目）',
+                      ].join(' '),
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      [
+                        if (disk.model.isNotEmpty) disk.model,
+                        disk.path,
+                      ].join('  '),
+                      style: const TextStyle(color: AppColors.muted),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'いまの中身: ${disk.contentsLabel}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: disk.isEmpty
+                            ? AppColors.secondary
+                            : AppColors.danger,
+                      ),
+                    ),
+                    for (final part in disk.parts.take(6))
+                      Text(
+                        '・${part.description}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppColors.secondary,
+                        ),
+                      ),
+                    if (disk.parts.length > 6)
+                      Text(
+                        '・ほか ${disk.parts.length - 6} 個',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppColors.secondary,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

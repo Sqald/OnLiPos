@@ -1,6 +1,6 @@
 #!/bin/bash
 # 調べるための起動（onliposos.debug=1）で、記録を USB メモリの EFI の領域（FAT）に書き出す。
-# 固まっても残るように、20 秒ごとと終了するときに書き直す。USB を別の PC に挿すと
+# 固まっても残るように、起動から2分は5秒ごと、そのあとは20秒ごとと、終了するときに書き直す。USB を別の PC に挿すと
 # onliposos-log/ の中に見える。
 #   debug-log loop   書き続ける
 #   debug-log once   1回だけ書く（電源を切るとき。log-<起動ID>-shutdown.txt.gz）
@@ -49,7 +49,8 @@ write_log() {  # write_log <ファイル名の後ろにつける文字>
 }
 
 case "${1:-once}" in
-  loop) while true; do write_log; sleep 20; done ;;
+  # 起動してから2分は5秒ごと（固まったときに、どこまで進んだか分かるように）、そのあとは20秒ごと
+  loop) while true; do write_log; up=$(cut -d. -f1 /proc/uptime); [ "$up" -lt 120 ] && sleep 5 || sleep 20; done ;;
   # 電源を切るときは別のファイルに書く（画面が止まった後なので、起動中の記録を上書きしない）
   *) write_log -shutdown ;;
 esac

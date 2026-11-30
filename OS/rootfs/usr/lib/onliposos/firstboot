@@ -1,10 +1,19 @@
 #!/bin/sh
 # 端末認証トークンなどを暗号化する鍵（32バイト）を作り、TPM（なければこの端末の鍵）に封印して保存する。
+# 保存ありの USB 起動（Try OnLiPosOS (save to USB)）でも作る（そのときは USB の中の鍵で封印する）。
 # 鍵は Client の起動時だけ systemd が取り出し、メモリ上（$CREDENTIALS_DIRECTORY）に置く。
 set -eu
 umask 077
+
+key=auto
+if [ -e /etc/onliposos/live ]; then
+  # USB 起動: 保存ありで動いているときだけ作る（保存なしのお試し起動では、鍵は作らずメモリにだけ持つ）
+  findmnt -rn -o TARGET | grep -q '^/run/live/persistence/' || exit 0
+  # USB メモリはほかの PC に挿して使うこともあるので、この PC の TPM には封印しない
+  key=host
+fi
 mkdir -p /etc/credstore.encrypted
 tmp=/etc/credstore.encrypted/.onlipos-store-key.tmp
-head -c 32 /dev/urandom | base64 | systemd-creds encrypt --name=onlipos-store-key --with-key=auto - "$tmp"
+head -c 32 /dev/urandom | base64 | systemd-creds encrypt --name=onlipos-store-key --with-key=$key - "$tmp"
 mv "$tmp" /etc/credstore.encrypted/onlipos-store-key
 install -d -o pos -g pos -m 0700 /var/lib/onliposos/client

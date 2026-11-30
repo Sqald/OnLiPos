@@ -118,7 +118,7 @@ XKBLAYOUT="jp"
 XKBVARIANT=""
 XKBOPTIONS=""
 EOF
-in_root systemctl enable onliposos-kiosk.service onliposos-firstboot.service onliposos-debug-log.service NetworkManager.service nftables.service systemd-timesyncd.service
+in_root systemctl enable onliposos-kiosk.service onliposos-firstboot.service onliposos-debug-log.service onliposos-persist-setup.service NetworkManager.service nftables.service systemd-timesyncd.service
 in_root systemctl set-default graphical.target
 in_root systemctl mask getty@tty1.service autovt@.service
 in_root plymouth-set-default-theme onliposos
@@ -143,7 +143,7 @@ mksquashfs "$ROOTFS" "$ISO/live/filesystem.squashfs" -comp zstd -Xcompression-le
 touch "$ISO/.disk/onliposos"
 echo "OnLiPosOS $VERSION amd64 $(date -u +%Y%m%d)" >"$ISO/.disk/info"
 write_manifest
-grub-mkfont -s 24 -o "$ISO/boot/grub/fonts/menu.pf2" /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+grub-mkfont -s 22 -o "$ISO/boot/grub/fonts/menu.pf2" /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
 grub-mkfont -s 16 -o "$ISO/boot/grub/fonts/small.pf2" /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
 
 # BIOS: CD/USB どちらから起動しても /boot/grub/grub.cfg を読む
@@ -155,7 +155,7 @@ grub-mkimage -O i386-pc-eltorito -p /boot/grub -o "$ISO/boot/grub/i386-pc/eltori
 # UEFI: Secure Boot のまま起動できるよう、Debian の署名つき shim と GRUB を使う
 EFI_IMG="$WORK/efi.img"
 # 調べるための起動で記録を書き出せるよう、少し余裕を持たせる
-mkfs.vfat -n ONLIPOSOS -C "$EFI_IMG" 32768 >/dev/null
+mkfs.vfat -n ONLIPOS-LOG -C "$EFI_IMG" 32768 >/dev/null
 mmd -i "$EFI_IMG" ::/EFI ::/EFI/BOOT
 mcopy -i "$EFI_IMG" /usr/lib/shim/shimx64.efi.signed ::/EFI/BOOT/BOOTX64.EFI
 mcopy -i "$EFI_IMG" /usr/lib/shim/mmx64.efi.signed ::/EFI/BOOT/mmx64.efi
