@@ -15,6 +15,10 @@ Debian のパッケージには手を加えていません。ソースコード�
 
   https://snapshot.debian.org/package/<ソースパッケージ>/<ソースの版>/
 
-まとめて取るには、OnLiPos のリポジトリで次を実行します。
+版を付けて配った ISO（GitHub の Releases の onliposos-v<版>）には、同じ Release に
+ソースコード一式（onliposos-<版>-amd64-sources.tar.partNN）を置いています。
+つなげて展開します: cat onliposos-*-sources.tar.part* | tar -xf -
+
+自分でまとめて取るには、OnLiPos のリポジトリで次を実行します。
 
   OS/fetch-sources.sh packages.txt <保存先のディレクトリ>
