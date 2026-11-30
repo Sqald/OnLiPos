@@ -168,9 +168,11 @@ class _ReceiptIssueViewState extends State<ReceiptIssueView> {
                 digitsOnly: false,
                 allowKeyboard: true,
                 maxLength: 120,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'レシート番号',
-                  hintText: 'レシートのQRを読み取れます',
+                  hintText: CameraScan.available
+                      ? 'レシートのQRを読み取れます'
+                      : scannerHint,
                 ),
                 onSubmitted: (_) => _search(),
               ),
@@ -184,15 +186,18 @@ class _ReceiptIssueViewState extends State<ReceiptIssueView> {
                 label: const Text('探す'),
               ),
             ),
-            const SizedBox(width: 8),
-            SizedBox(
-              height: 56,
-              child: OutlinedButton.icon(
-                onPressed: _isLoading ? null : _scanQr,
-                icon: const Icon(Icons.qr_code_scanner),
-                label: const Text('QRを読み取る'),
+            // カメラで読めない端末では出さない（QR 対応のバーコードリーダーで入力欄に読める）
+            if (CameraScan.available) ...[
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 56,
+                child: OutlinedButton.icon(
+                  onPressed: _isLoading ? null : _scanQr,
+                  icon: const Icon(Icons.qr_code_scanner),
+                  label: const Text('QRを読み取る'),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ],

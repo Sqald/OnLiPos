@@ -27,6 +27,7 @@
 | 通信 | 外から入る通信はすべて拒否（nftables） |
 | インストール | 画面は Client（`ONLIPOSOS_MODE=install` で `lib/os/installer_view.dart`）。書き込みは `/usr/sbin/onliposos-install`（`info` でディスクと TPM の一覧、`run <disk>` で書き込み、進み具合を `STEP` / `RECOVERY` / `DONE` / `ERROR` の行で返す）を USB 起動のときだけ許した sudo で呼ぶ。記録は `/var/log/onliposos-install.log` |
 | 文字の入力 | 画面キーボードは Client の中にあり、入力欄の ⌨ ボタンで出す（英字・記号・かな。指で触れただけでは出さない）。つないだキーボードの日本語入力は fcitx5 + mozc（「半角/全角」で切り替え、設定は `/etc/xdg/fcitx5/profile`） |
+| カメラ | 返品・領収書のレシート QR を USB カメラなど（Linux の V4L2 で見えるもの）で読める（OnLiPosOS だけ）。Client が `gst-launch-1.0` で映像を RGBA の1コマずつ受け取り、zxing2 で読む（`lib/scan/`）。カメラは画面のプルダウンで選ぶ。Intel の IPU6 などでつながる内蔵カメラは、まだ使えないことが多い |
 | USB メモリ | USB メモリはモニターや USB ハブではなく、PC 本体に直接挿す（モニターのハブは画面の切り替えでつなぎ直され、そのとき USB メモリも外れる）。USB から OS を読んでいるのにハブの先にあると、`/usr/lib/onliposos/usb-check` が見つけて Client の画面の下で知らせる（起動は止めない） |
 | 抜け道 | 画面切り替え（Ctrl+Alt+F1〜）を止め、文字のログイン画面を出さない |
 
