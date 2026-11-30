@@ -26,6 +26,7 @@
 | 端末の秘密の情報 | キーリングは使わない。初回起動で作った鍵を TPM に封印（`systemd-creds`、`/etc/credstore.encrypted/onlipos-store-key`）し、Client は `$CREDENTIALS_DIRECTORY` の鍵で `/var/lib/onliposos/client/secure-store` を暗号化する（Client の `lib/storage/secure_store.dart`） |
 | ディスク | GPT: BIOS 起動 / EFI / `/boot`（ext4）/ LUKS2 + btrfs（`@` = `/`、`@data` = `/var/lib/onliposos`）。TPM があれば clevis で自動で開く（PCR 7）。開けないときは、インストール時に表示した回復キーを入力する。TPM がない機種は暗号化しない。ミラーは両方のディスクを同じに分け、`/boot` は mdadm RAID1、データは btrfs RAID1（`degraded` 付きで、片方が無くても起動する）、EFI は両方に入れる |
 | 電源 | Client（`pos`）に許すのは電源・再起動・ネットワーク設定だけ（polkit） |
+| ネットワークの設定 | Client の初期設定・設定の画面の「ネットワークの設定」（`lib/os/network_view.dart`）。Wi-Fi の一覧から選んでつなぐ・有線 LAN の DHCP / 固定 IP。Client が `nmcli` で NetworkManager を操作する（polkit で pos に許してある）。お試し起動では再起動すると消える |
 | 通信 | 外から入る通信はすべて拒否（nftables） |
 | インストール | 画面は Client（`ONLIPOSOS_MODE=install` で `lib/os/installer_view.dart`）。書き込みは `/usr/sbin/onliposos-install`（`info` でディスクと TPM の一覧、`run <disk>` で書き込み、進み具合を `STEP` / `RECOVERY` / `DONE` / `ERROR` の行で返す）を USB 起動のときだけ許した sudo で呼ぶ。記録は `/var/log/onliposos-install.log` |
 | 文字の入力 | 画面キーボードは Client の中にあり、入力欄の ⌨ ボタンで出す（英字・記号・かな。指で触れただけでは出さない）。つないだキーボードの日本語入力は fcitx5 + mozc（「半角/全角」で切り替え、設定は `/etc/xdg/fcitx5/profile`） |
@@ -56,6 +57,5 @@ OS/test/qemu-test.sh out/onliposos-*.iso screenshots
 
 ## まだないもの
 
-- Client の画面からの Wi-Fi 設定（いまは有線 LAN のみ自動でつながる）
 - 更新（Client の APT リポジトリ、シャットダウン時の適用、btrfs スナップショットでの巻き戻し）
 - ARM（Raspberry Pi など）

@@ -16,6 +16,8 @@ import '../provisioning/provisioning_view.dart';
 
 import 'package:onlipos/ui/screen_keyboard.dart';
 import 'package:onlipos/ui/text_entry.dart';
+import 'package:onlipos/os/network_view.dart';
+import 'package:onlipos/os/onliposos.dart';
 
 class SetupPage extends StatefulWidget {
   const SetupPage({super.key, required this.title});
@@ -176,6 +178,16 @@ class _SetupPageState extends State<SetupPage> {
       appBar: AppHeader(
         widget.title,
         subtitle: '管理画面の「POS端末」に表示されている内容を入力してください',
+        actions: [
+          // OnLiPosOS では、登録の前に Wi-Fi などの設定ができるように
+          if (OnLiPosOS.isRunning)
+            TextButton.icon(
+              onPressed: () => Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const NetworkView())),
+              icon: const Icon(Icons.wifi),
+              label: const Text('ネットワークの設定'),
+            ),
+        ],
       ),
       body: Center(
         child: SingleChildScrollView(
