@@ -29,6 +29,8 @@ if lsblk -lno PARTLABEL,LABEL "$disk" | grep -qw "$LABEL"; then
 fi
 
 message "USB メモリに保存用の領域を作っています…"
+# 途中で止まって打ち切られたときのために、先に理由を書いておく（作り終えたら消す）
+echo "USB メモリに保存用の領域を作る途中で止まりました。USB メモリを PC 本体に直接挿し、ISO を書き直してからもう一度試してください。" >"$state/persist-error"
 # ISO を書いた直後は、GPT の控えが ISO の終わりにあるので、USB メモリの終わりへ移す
 sgdisk -e "$disk" >&2 || fail "USB メモリの領域の表を直せません。"
 first=$(sgdisk -F "$disk" 2>/dev/null | tail -n1)
@@ -41,17 +43,22 @@ sgdisk -n "0:$first:$last" -t 0:8300 -c "0:$LABEL" "$disk" >&2 || fail "保存�
 num=$(sgdisk -p "$disk" | awk -v l="$LABEL" '$NF == l { print $1 }' | tail -n1)
 [ -n "$num" ] || fail "作った領域が見つかりません。"
 # 使用中のディスクなので、新しい領域だけをカーネルに知らせる
-partx -a -n "$num" "$disk" >&2 2>/dev/null || partx -u "$disk" >&2 || true
-udevadm settle
+message "作った領域を OS に知らせています…"
+timeout 10 partx -a -n "$num" "$disk" >&2 2>/dev/null || timeout 10 partx -u "$disk" >&2 || true
+udevadm settle --timeout=10 || true
 case "$disk" in *[0-9]) dev=${disk}p$num ;; *) dev=$disk$num ;; esac
 [ -b "$dev" ] || fail "作った領域（$dev）を使えません。"
 
-mkfs.ext4 -q -F -L "$LABEL" "$dev" || fail "保存用の領域を初期化できません。"
+# USB メモリ全体に「空き」の印を付ける処理（discard）は、USB メモリによっては何分もかかるのでしない
+message "保存用の領域を初期化しています（数十秒かかります）…"
+mkfs.ext4 -q -F -E nodiscard,lazy_itable_init=1,lazy_journal_init=1 -L "$LABEL" "$dev" || fail "保存用の領域を初期化できません。"
+message "保存の設定を書いています…"
 mnt=$(mktemp -d)
 mount "$dev" "$mnt" || fail "保存用の領域を開けません。"
 echo "/ union" >"$mnt/persistence.conf"
 umount "$mnt"; rmdir "$mnt"
 sync
+rm -f "$state/persist-error"
 
 message "保存用の領域を作りました。再起動します…"
 sleep 2
