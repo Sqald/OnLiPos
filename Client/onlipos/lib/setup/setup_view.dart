@@ -14,6 +14,9 @@ import 'package:onlipos/ui/app_header.dart';
 import 'setup_api.dart';
 import '../provisioning/provisioning_view.dart';
 
+import 'package:onlipos/ui/screen_keyboard.dart';
+import 'package:onlipos/ui/text_entry.dart';
+
 class SetupPage extends StatefulWidget {
   const SetupPage({super.key, required this.title});
   final String title;
@@ -151,11 +154,12 @@ class _SetupPageState extends State<SetupPage> {
     bool last = false,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 14),
-    child: TextField(
+    child: TextEntry(
       controller: controller,
       obscureText: obscure,
-      autocorrect: false,
-      enableSuggestions: false,
+      // ID・パスワードは英数字だけ
+      allowKana: false,
+      keyboardLayout: ScreenKeyboardLayout.alphabet,
       textInputAction: last ? TextInputAction.done : TextInputAction.next,
       onSubmitted: last ? (_) => _isLoading ? null : _submit() : null,
       decoration: InputDecoration(

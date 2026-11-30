@@ -8,7 +8,7 @@
 1. GitHub Actions の「OnLiPosOS」で作った `onliposos-<版>-amd64.iso` を、balenaEtcher や Rufus（DD モード）で USB メモリに書く
 2. PC を USB メモリから起動し、メニューを選ぶ
    - **Try OnLiPosOS**: 入れずに試す。端末の登録などはメモリにだけ持ち、再起動すると消える（画面下に「お試し中」）
-   - **Install OnLiPosOS**: 内蔵ディスクへ入れる（ディスクの中身はすべて消える）
+   - **Install OnLiPosOS**: 内蔵ディスクへ入れる（ディスクの中身はすべて消える）。Client のインストール画面を指で操作する
    - **Try OnLiPosOS (safe graphics)**: 画面が映らないとき
    - **Try OnLiPosOS (debug)**: 調べるための起動。起動の文字を出し、20 秒ごとと電源を切るときに記録を USB メモリの EFI の領域（`ONLIPOSOS`、FAT）の `onliposos-log/` に書く。`Ctrl+Alt+F9` で管理者のシェル（パスワードなし）
 3. インストール後は、電源を入れると起動ロゴのあと Client が立ち上がる。精算が終わったら「電源を切る」
@@ -24,6 +24,8 @@
 | ディスク | GPT: BIOS 起動 / EFI / `/boot`（ext4）/ LUKS2 + btrfs（`@` = `/`、`@data` = `/var/lib/onliposos`）。TPM があれば clevis で自動で開く（PCR 7）。開けないときは、インストール時に表示した回復キーを入力する。TPM がない機種は暗号化しない |
 | 電源 | Client（`pos`）に許すのは電源・再起動・ネットワーク設定だけ（polkit） |
 | 通信 | 外から入る通信はすべて拒否（nftables） |
+| インストール | 画面は Client（`ONLIPOSOS_MODE=install` で `lib/os/installer_view.dart`）。書き込みは `/usr/sbin/onliposos-install`（`info` でディスクと TPM の一覧、`run <disk>` で書き込み、進み具合を `STEP` / `RECOVERY` / `DONE` / `ERROR` の行で返す）を USB 起動のときだけ許した sudo で呼ぶ。記録は `/var/log/onliposos-install.log` |
+| 文字の入力 | 画面キーボードは Client の中にあり、入力欄の ⌨ ボタンで出す（英字・記号・かな。指で触れただけでは出さない）。つないだキーボードの日本語入力は fcitx5 + mozc（「半角/全角」で切り替え、設定は `/etc/xdg/fcitx5/profile`） |
 | 抜け道 | 画面切り替え（Ctrl+Alt+F1〜）を止め、文字のログイン画面を出さない |
 
 ## 作る

@@ -1,7 +1,7 @@
 /// OnLiPosOS（OnLiPos Client だけが動く Linux）の上で動いているかの判定と、OS の操作。
 ///
 /// OnLiPosOS は `/etc/onliposos-release` を置き、キオスクのセッションで次の環境変数を渡す。
-/// - `ONLIPOSOS_MODE`: `installed`（インストール済み） / `live`（USB からのお試し起動）
+/// - `ONLIPOSOS_MODE`: `installed`（インストール済み） / `live`（USB からのお試し起動） / `install`（インストール画面）
 /// - `CREDENTIALS_DIRECTORY`: systemd が TPM から取り出した鍵（`onlipos-store-key`）の置き場所
 library;
 
@@ -33,6 +33,9 @@ class OnLiPosOS {
 
   /// USB からのお試し起動。端末の登録などは再起動すると消える
   static bool get isLive => isRunning && mode == 'live';
+
+  /// USB からのインストールの起動。Client はインストール画面になる
+  static bool get isInstaller => isRunning && mode == 'install';
 
   /// OnLiPosOS の版（例: 1.0.0）
   static String get version => _readRelease()['VERSION'] ?? '';

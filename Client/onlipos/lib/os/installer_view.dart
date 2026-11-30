@@ -1,0 +1,494 @@
+/// OnLiPosOS のインストール画面（USB 起動の「Install OnLiPosOS」）。指だけで操作できる。
+///
+/// ようこそ → ディスクを選ぶ → 確認 → 書き込み → 回復キー（TPM で暗号化したとき）→ 再起動
+library;
+
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:onlipos/os/installer.dart';
+import 'package:onlipos/os/onliposos.dart';
+import 'package:onlipos/ui/app_header.dart';
+import 'package:onlipos/ui/app_theme.dart';
+import 'package:onlipos/ui/common.dart';
+
+enum _Stage { welcome, disks, writing, recovery, done, failed }
+
+class InstallerPage extends StatefulWidget {
+  const InstallerPage({super.key});
+
+  @override
+  State<InstallerPage> createState() => _InstallerPageState();
+}
+
+class _InstallerPageState extends State<InstallerPage> {
+  _Stage _stage = _Stage.welcome;
+  InstallerInfo? _info;
+  String? _loadError;
+  InstallDisk? _disk;
+  InstallStep? _step;
+  String? _recoveryKey;
+  bool _recoveryNoted = false;
+  String? _error;
+
+  InstallerBackend get _backend => InstallerBackend.instance;
+
+  Future<void> _loadDisks() async {
+    setState(() {
+      _stage = _Stage.disks;
+      _info = null;
+      _loadError = null;
+      _disk = null;
+    });
+    try {
+      final info = await _backend.info();
+      if (!mounted) return;
+      setState(() {
+        _info = info;
+        if (info.disks.length == 1) _disk = info.disks.single;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _loadError = e.toString());
+    }
+  }
+
+  Future<void> _install() async {
+    final disk = _disk;
+    if (disk == null) return;
+    final ok = await confirm(
+      context,
+      title: 'ディスクの中身をすべて消して書き込みますか？',
+      message:
+          '${disk.kindLabel} ${disk.sizeLabel}  ${disk.model}\n'
+          '（${disk.path}）\n\n'
+          'Windows などのほかの OS や、保存してあるファイルはすべて消え、元に戻せません。',
+      okLabel: '消して書き込む',
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    setState(() {
+      _stage = _Stage.writing;
+      _step = null;
+      _recoveryKey = null;
+      _error = null;
+    });
+    try {
+      await for (final event in _backend.run(disk.path)) {
+        if (!mounted) return;
+        switch (event) {
+          case InstallStep():
+            setState(() => _step = event);
+          case InstallRecoveryKey():
+            _recoveryKey = event.key;
+          case InstallDone():
+            setState(
+              () =>
+                  _stage = _recoveryKey == null ? _Stage.done : _Stage.recovery,
+            );
+          case InstallFailed():
+            setState(() {
+              _stage = _Stage.failed;
+              _error = event.message;
+            });
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _stage = _Stage.failed;
+          _error = e.toString();
+        });
+      }
+    }
+  }
+
+  Future<void> _power({required bool reboot}) async {
+    final ok = reboot ? await OnLiPosOS.reboot() : await OnLiPosOS.powerOff();
+    if (!ok && mounted) {
+      showMessage(context, '操作できませんでした', MessageType.error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        appBar: AppHeader(
+          'OnLiPosOS のインストール',
+          subtitle: switch (_stage) {
+            _Stage.welcome => 'この PC をレジ専用の端末にします',
+            _Stage.disks => '1. 書き込むディスクを選ぶ',
+            _Stage.writing => '2. 書き込んでいます。電源を切らないでください',
+            _Stage.recovery => '3. 回復キーを控える',
+            _Stage.done => 'インストールが終わりました',
+            _Stage.failed => 'インストールできませんでした',
+          },
+          showBack: false,
+        ),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: switch (_stage) {
+                _Stage.welcome => _welcome(),
+                _Stage.disks => _disks(),
+                _Stage.writing => _writing(),
+                _Stage.recovery => _recovery(),
+                _Stage.done => _done(),
+                _Stage.failed => _failed(),
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _bigButton(
+    String label,
+    VoidCallback? onPressed, {
+    IconData? icon,
+    bool danger = false,
+  }) => SizedBox(
+    height: 64,
+    width: double.infinity,
+    child: ElevatedButton.icon(
+      style: danger
+          ? ElevatedButton.styleFrom(backgroundColor: AppColors.danger)
+          : null,
+      onPressed: onPressed,
+      icon: Icon(icon ?? Icons.arrow_forward),
+      label: Text(label, style: const TextStyle(fontSize: 20)),
+    ),
+  );
+
+  Widget _powerButtons() => Row(
+    children: [
+      Expanded(
+        child: SizedBox(
+          height: 56,
+          child: OutlinedButton.icon(
+            onPressed: () => _power(reboot: false),
+            icon: const Icon(Icons.power_settings_new),
+            label: const Text('電源を切る'),
+          ),
+        ),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: SizedBox(
+          height: 56,
+          child: OutlinedButton.icon(
+            onPressed: () => _power(reboot: true),
+            icon: const Icon(Icons.restart_alt),
+            label: const Text('再起動'),
+          ),
+        ),
+      ),
+    ],
+  );
+
+  Widget _welcome() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Image.asset('assets/icon/icon.png', height: 96),
+      const SizedBox(height: 24),
+      const Text(
+        'この PC に OnLiPosOS を入れます',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 16),
+      const SectionCard(
+        child: Text(
+          '入れたあとは、電源を入れると OnLiPos だけが立ち上がる、レジ専用の PC になります。\n\n'
+          '選んだディスクの中身（Windows などのほかの OS や、保存してあるファイル）は、すべて消えます。'
+          '必要なものは先に保存してください。',
+          style: TextStyle(fontSize: 16, height: 1.6),
+        ),
+      ),
+      const SizedBox(height: 24),
+      _bigButton('始める', _loadDisks),
+      const SizedBox(height: 16),
+      _powerButtons(),
+    ],
+  );
+
+  Widget _disks() {
+    final info = _info;
+    if (_loadError != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          EmptyState(
+            icon: Icons.error_outline,
+            title: 'ディスクの一覧を読めませんでした',
+            message: _loadError,
+          ),
+          _bigButton('もう一度読む', _loadDisks, icon: Icons.refresh),
+        ],
+      );
+    }
+    if (info == null) {
+      return const Padding(
+        padding: EdgeInsets.all(48),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (info.disks.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const EmptyState(
+            icon: Icons.storage,
+            title: '書き込めるディスクが見つかりません',
+            message: '8 GB 以上の内蔵ディスクが必要です。起動に使っている USB メモリには書き込めません。',
+          ),
+          _bigButton('もう一度探す', _loadDisks, icon: Icons.refresh),
+          const SizedBox(height: 16),
+          _powerButtons(),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'OnLiPosOS を入れるディスクを選んでください',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 12),
+        for (final disk in info.disks)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Material(
+              color: identical(disk, _disk)
+                  ? AppColors.primarySoft
+                  : AppColors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: identical(disk, _disk)
+                      ? AppColors.primary
+                      : AppColors.line,
+                  width: identical(disk, _disk) ? 2 : 1,
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => setState(() => _disk = disk),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      Icon(
+                        identical(disk, _disk)
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(width: 12),
+                      const Icon(Icons.storage, size: 32),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${disk.kindLabel}  ${disk.sizeLabel}',
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            Text(
+                              [
+                                if (disk.model.isNotEmpty) disk.model,
+                                disk.path,
+                              ].join('  '),
+                              style: const TextStyle(color: AppColors.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        const SizedBox(height: 8),
+        _notice(
+          info.tpm
+              ? 'ディスクは暗号化し、起動するときは TPM（この PC の暗号の部品）で自動で開きます。'
+                    'このあと表示する回復キーを控えてください。'
+              : 'この PC には TPM（暗号の部品）が見つからないため、ディスクを暗号化せずに入れます。'
+                    'BIOS/UEFI の設定で TPM（fTPM / PTT）を有効にできる場合は、有効にしてから入れ直すことをおすすめします。',
+          warning: !info.tpm,
+        ),
+        const SizedBox(height: 20),
+        _bigButton(
+          '消して書き込む',
+          _disk == null ? null : _install,
+          icon: Icons.download,
+          danger: true,
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 56,
+          child: OutlinedButton(
+            onPressed: () => setState(() => _stage = _Stage.welcome),
+            child: const Text('戻る'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _notice(String text, {bool warning = false}) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: warning ? AppColors.warningSoft : AppColors.primarySoft,
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          warning ? Icons.warning_amber : Icons.lock_outline,
+          color: warning ? AppColors.warning : AppColors.primary,
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: Text(text, style: const TextStyle(height: 1.5))),
+      ],
+    ),
+  );
+
+  Widget _writing() {
+    final step = _step;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 24),
+        Text(
+          step?.label ?? '始めています',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 24),
+        LinearProgressIndicator(
+          value: step == null ? null : (step.index - 1) / step.total,
+          minHeight: 12,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        const SizedBox(height: 12),
+        if (step != null)
+          Text(
+            '${step.index} / ${step.total}',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.muted),
+          ),
+        const SizedBox(height: 24),
+        _notice('終わるまで電源を切ったり、USB メモリを抜いたりしないでください。', warning: true),
+      ],
+    );
+  }
+
+  Widget _recovery() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Text(
+        '回復キーを控えてください',
+        style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'ディスクは暗号化され、起動するときは TPM が自動で開きます。'
+        'BIOS の更新などで開けなくなったときは、次の回復キーを入力します。'
+        '紙に書き写すか写真を撮り、端末とは別の場所に保管してください。',
+        style: TextStyle(fontSize: 16, height: 1.6),
+      ),
+      const SizedBox(height: 20),
+      Container(
+        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 12),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          border: Border.all(color: AppColors.primary, width: 2),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SelectableText(
+            _recoveryKey ?? '',
+            style: const TextStyle(
+              fontSize: 30,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 1.5,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+      _notice('この画面を閉じると、回復キーは二度と表示できません。', warning: true),
+      const SizedBox(height: 12),
+      CheckboxListTile(
+        value: _recoveryNoted,
+        onChanged: (v) => setState(() => _recoveryNoted = v ?? false),
+        title: const Text('回復キーを控えました'),
+        controlAffinity: ListTileControlAffinity.leading,
+      ),
+      const SizedBox(height: 12),
+      _bigButton(
+        '次へ',
+        _recoveryNoted ? () => setState(() => _stage = _Stage.done) : null,
+      ),
+    ],
+  );
+
+  Widget _done() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Icon(Icons.check_circle, color: AppColors.success, size: 72),
+      const SizedBox(height: 16),
+      const Text(
+        'インストールが終わりました',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'USB メモリを抜いてから再起動してください。再起動すると OnLiPos が立ち上がります。',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 16, height: 1.6),
+      ),
+      const SizedBox(height: 24),
+      _bigButton('再起動する', () => _power(reboot: true), icon: Icons.restart_alt),
+      const SizedBox(height: 12),
+      SizedBox(
+        height: 56,
+        child: OutlinedButton.icon(
+          onPressed: () => _power(reboot: false),
+          icon: const Icon(Icons.power_settings_new),
+          label: const Text('電源を切る'),
+        ),
+      ),
+    ],
+  );
+
+  Widget _failed() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      EmptyState(
+        icon: Icons.error_outline,
+        title: 'インストールできませんでした',
+        message: '${_error ?? ''}\n\n詳しい記録: /var/log/onliposos-install.log',
+      ),
+      _bigButton('最初からやり直す', _loadDisks, icon: Icons.refresh),
+      const SizedBox(height: 16),
+      _powerButtons(),
+    ],
+  );
+}

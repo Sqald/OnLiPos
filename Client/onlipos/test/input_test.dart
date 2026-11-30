@@ -13,6 +13,7 @@ import 'package:onlipos/ui/key_field.dart';
 import 'package:onlipos/ui/num_pad.dart';
 import 'package:onlipos/ui/pad_field.dart';
 import 'package:onlipos/ui/scanner_buffer.dart';
+import 'package:onlipos/ui/screen_keyboard.dart';
 
 import 'support/input.dart';
 
@@ -24,6 +25,7 @@ final platforms = TargetPlatformVariant({
 
 Widget app(Widget child) => MaterialApp(
   theme: buildAppTheme(),
+  builder: (context, child) => ScreenKeyboardHost(child: child!),
   home: Scaffold(body: SingleChildScrollView(child: child)),
 );
 
@@ -31,6 +33,7 @@ void main() {
   late TextEditingController code, pin;
   var submitted = 0;
   setUp(() {
+    ScreenKeyboard.instance.reset();
     code = TextEditingController();
     pin = TextEditingController();
     submitted = 0;
@@ -168,27 +171,31 @@ void main() {
   testWidgets('ボタンを押したときだけ、画面のキーボードで入力できる', (tester) async {
     await pumpPad(tester);
     await typeKeys(tester, '1');
-    await tester.tap(find.byTooltip('文字のキーボードで入力'));
+    expect(find.byType(ScreenKeyboardPanel), findsNothing);
+    await tester.tap(find.byTooltip('画面のキーボードで入力'));
     await tester.pump();
-    await tester.pump();
-    expect(tester.testTextInput.hasAnyClients, isTrue);
-    await tester.enterText(find.byType(TextField), 'abc');
-    expect(code.text, 'abc');
-    await tester.tap(find.byTooltip('画面のキーボードを閉じる'));
-    await tester.pump();
-    await tester.pump();
+    // アプリの画面キーボード。OS の文字入力（タッチキーボード）は使わない
+    expect(find.byType(ScreenKeyboardPanel), findsOneWidget);
     expect(tester.testTextInput.hasAnyClients, isFalse);
+    // 番号の欄では、かなは出さない
+    expect(find.text('かな'), findsNothing);
+    for (final key in ['a', 'b', 'c']) {
+      await tester.tap(find.text(key));
+      await tester.pump();
+    }
+    expect(code.text, '1abc');
+    await tester.tap(find.byTooltip('キーボードを閉じる'));
+    await tester.pump();
+    expect(find.byType(ScreenKeyboardPanel), findsNothing);
     await typeKeys(tester, '1');
-    expect(code.text, 'abc1');
+    expect(code.text, '1abc1');
   }, variant: platforms);
 
-  testWidgets('日本語入力は、文字の入力欄を使うときだけ有効にする', (tester) async {
+  testWidgets('番号の欄で画面のキーボードを使っても、日本語入力は有効にしない', (tester) async {
     await pumpPad(tester);
+    await tester.tap(find.byTooltip('画面のキーボードで入力'));
+    await tester.pump();
     expect(ImeControl.isEditingText, isFalse);
-    await tester.tap(find.byTooltip('文字のキーボードで入力'));
-    await tester.pump();
-    await tester.pump();
-    expect(ImeControl.isEditingText, isTrue);
   });
 
   group('金額のダイアログ', () {

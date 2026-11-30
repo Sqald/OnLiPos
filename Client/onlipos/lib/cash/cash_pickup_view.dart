@@ -14,6 +14,7 @@ import 'package:onlipos/ui/app_header.dart';
 import 'cash_log_api.dart';
 
 import 'package:onlipos/receipt/receipt_printer.dart';
+import 'package:onlipos/ui/text_entry.dart';
 
 class CashPickupView extends StatefulWidget {
   final int employeeId;
@@ -155,7 +156,7 @@ class _CashPickupViewState extends State<CashPickupView> {
           style: const TextStyle(fontSize: 34, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 16),
-        TextField(
+        TextEntry(
           controller: _reasonController,
           decoration: const InputDecoration(
             labelText: '理由（なくても可）',

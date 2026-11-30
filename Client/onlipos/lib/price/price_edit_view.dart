@@ -13,6 +13,7 @@ import 'package:onlipos/login/operator_sign_in_panel.dart';
 import 'package:onlipos/api/pos_api_client.dart';
 import 'package:onlipos/price/price_api.dart';
 import 'package:onlipos/product/master_sync_api.dart';
+import 'package:onlipos/ui/text_entry.dart';
 
 class PriceEditView extends StatefulWidget {
   const PriceEditView({super.key});
@@ -156,7 +157,7 @@ class _PriceEditViewState extends State<PriceEditView> {
           child: Row(
             children: [
               Expanded(
-                child: TextField(
+                child: TextEntry(
                   controller: _searchController,
                   decoration: InputDecoration(
                     hintText: '商品名・商品コードで探す',

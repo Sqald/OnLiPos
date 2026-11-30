@@ -1,7 +1,13 @@
 #!/bin/sh
 # 画面の割り当てを決めてから OnLiPos Client を起動し、終了したら起動し直す。
+# インストールの起動（ONLIPOSOS_MODE=install）では、Client がインストール画面になる。
 # レジの画面・客用表示の画面の決め方は /usr/lib/onliposos/displays を参照
 /usr/lib/onliposos/displays apply
+
+# CI の試験用: 確認なしでインストールして電源を切る
+if [ "${ONLIPOSOS_MODE:-}" = install ] && grep -q 'onliposos.autoinstall=' /proc/cmdline; then
+  exec sudo -n /usr/sbin/onliposos-install auto
+fi
 
 while true; do
   /usr/bin/onlipos

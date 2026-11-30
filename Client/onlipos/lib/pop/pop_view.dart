@@ -12,6 +12,7 @@ import 'package:printing/printing.dart';
 import 'package:onlipos/pop/pop_pdf_builder.dart';
 import 'package:onlipos/product/product.dart';
 import 'package:onlipos/product/product_repository.dart';
+import 'package:onlipos/ui/text_entry.dart';
 
 class PopView extends StatefulWidget {
   final ProductRepository? repo;
@@ -185,7 +186,7 @@ class _PopViewState extends State<PopView> {
             ),
             const SizedBox(height: 8),
             // 商品名検索
-            TextField(
+            TextEntry(
               controller: _nameCtrl,
               decoration: const InputDecoration(
                 labelText: '商品名で探す',
