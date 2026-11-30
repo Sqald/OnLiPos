@@ -1,0 +1,18 @@
+#!/bin/sh
+# USB から起動していて、OS をまだ USB から読んでいる（toram でメモリに写していない）とき、
+# その USB メモリがハブ（モニターの USB 端子など）の先につながっていれば、理由を1行で出す。
+# ハブはモニターの表示が切り替わるたびにつなぎ直されることがあり、そのとき USB メモリも外れて
+# OS を読めなくなる（Client が落ちる・電源が切れない）。何も見つからないときは何も出さない。
+# 警告を出すためだけのもので、失敗しても起動は止めない。
+src=$(findmnt -no SOURCE /run/live/medium 2>/dev/null) || exit 0
+case "$src" in /dev/*) ;; *) exit 0 ;; esac   # toram（メモリに写した）ときは tmpfs
+parent=$(lsblk -no PKNAME "$src" 2>/dev/null | head -n1)
+disk=/dev/${parent:-$(basename "$src")}
+path=$(udevadm info -q path -n "$disk" 2>/dev/null) || exit 0
+# 例: /devices/pci0000:00/0000:00:14.0/usb1/1-2/1-2.4/1-2.4:1.0/host2/... → USB の場所 1-2.4
+port=$(printf '%s\n' "$path" | tr '/' '\n' | grep -E '^[0-9]+-[0-9.]+$' | tail -n1)
+[ -n "$port" ] || exit 0
+case "$port" in
+  *.*) echo "USB メモリがハブ（モニターの USB 端子など）の先につながっています（$port）。画面の切り替えなどで外れると止まることがあるので、PC 本体の USB 端子に直接挿してください。" ;;
+esac
+exit 0

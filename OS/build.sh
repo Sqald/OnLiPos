@@ -118,7 +118,7 @@ XKBLAYOUT="jp"
 XKBVARIANT=""
 XKBOPTIONS=""
 EOF
-in_root systemctl enable onliposos-kiosk.service onliposos-firstboot.service onliposos-debug-log.service onliposos-persist-setup.service NetworkManager.service nftables.service systemd-timesyncd.service
+in_root systemctl enable onliposos-kiosk.service onliposos-firstboot.service onliposos-debug-log.service onliposos-debug-kmsg.service onliposos-persist-setup.service NetworkManager.service nftables.service systemd-timesyncd.service
 in_root systemctl set-default graphical.target
 in_root systemctl mask getty@tty1.service autovt@.service
 in_root plymouth-set-default-theme onliposos

@@ -98,6 +98,8 @@ class _StatusFooterState extends State<StatusFooter> {
               return LayoutBuilder(
                 builder: (context, box) {
                   final wide = box.maxWidth >= 720;
+                  // 狭い画面では、注意の表示を短くする
+                  _compact = box.maxWidth < 1100;
                   return Row(
                     children: [
                       const SizedBox(width: 14),
@@ -124,6 +126,7 @@ class _StatusFooterState extends State<StatusFooter> {
                               ? 'お試し中（再起動で消えます）'
                               : 'お試し中（USB に保存できません。再起動で消えます）',
                           const Color(0xFFFFD479),
+                          short: 'お試し中',
                           onTap: OnLiPosOS.persistError == null
                               ? null
                               : () => showMessage(
@@ -132,17 +135,31 @@ class _StatusFooterState extends State<StatusFooter> {
                                   MessageType.warning,
                                 ),
                         ),
+                      if (OnLiPosOS.usbWarning != null)
+                        _chip(
+                          Icons.warning_amber,
+                          'USB メモリは本体に直接挿してください',
+                          const Color(0xFFFFB27A),
+                          short: 'USB 注意',
+                          onTap: () => showMessage(
+                            context,
+                            OnLiPosOS.usbWarning!,
+                            MessageType.warning,
+                          ),
+                        ),
                       if (OnLiPosOS.isPersistent)
                         _chip(
                           Icons.usb,
                           'USB で動作中（保存あり）',
                           const Color(0xFF9FD8FF),
+                          short: 'USB 保存',
                         ),
                       if (_session.failedCount > 0)
                         _chip(
                           Icons.error,
                           '送信できない会計 ${_session.failedCount}件',
                           const Color(0xFFFF9EA3),
+                          short: '送信不可 ${_session.failedCount}',
                           onTap: _openFailed,
                         ),
                       if (_session.pendingCount > 0)
@@ -150,6 +167,7 @@ class _StatusFooterState extends State<StatusFooter> {
                           Icons.cloud_upload,
                           '未送信 ${_session.pendingCount}件',
                           const Color(0xFFFFD479),
+                          short: '未送信 ${_session.pendingCount}',
                         ),
                       if (_session.online != null)
                         _chip(
@@ -191,7 +209,16 @@ class _StatusFooterState extends State<StatusFooter> {
     );
   }
 
-  Widget _chip(IconData icon, String text, Color color, {VoidCallback? onTap}) {
+  bool _compact = false;
+
+  Widget _chip(
+    IconData icon,
+    String text,
+    Color color, {
+    String? short,
+    VoidCallback? onTap,
+  }) {
+    if (_compact && short != null) text = short;
     return InkWell(
       onTap: onTap,
       child: Padding(
