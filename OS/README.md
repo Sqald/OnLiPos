@@ -10,6 +10,7 @@
    - **Try OnLiPosOS**: 入れずに試す。端末の登録などはメモリにだけ持ち、再起動すると消える（画面下に「お試し中」）
    - **Install OnLiPosOS**: 内蔵ディスクへ入れる（ディスクの中身はすべて消える）
    - **Try OnLiPosOS (safe graphics)**: 画面が映らないとき
+   - **Try OnLiPosOS (debug)**: 調べるための起動。起動の文字を出し、20 秒ごとと電源を切るときに記録を USB メモリの EFI の領域（`ONLIPOSOS`、FAT）の `onliposos-log/` に書く。`Ctrl+Alt+F9` で管理者のシェル（パスワードなし）
 3. インストール後は、電源を入れると起動ロゴのあと Client が立ち上がる。精算が終わったら「電源を切る」
 
 ## しくみ
@@ -17,7 +18,7 @@
 | 部分 | 内容 |
 | --- | --- |
 | 自動ログイン | `onliposos-kiosk.service` が `pos` ユーザー（管理者権限なし）で sway を tty1 に起動。ログイン画面・デスクトップはない |
-| 画面 | sway（Wayland）。Client を全画面にし、2つ目の画面があれば客用表示（`OnLiPos 客用表示`）をそちらへ出す |
+| 画面 | sway（Wayland）。窓の大きさは sway が決める（Client は OnLiPosOS では窓の大きさを変えない）。`/usr/lib/onliposos/displays` がレジの画面（作業領域 1）と客用表示の画面（作業領域 2、`OnLiPos 客用表示`）を決める。レジの画面は Client の設定「レジと客用表示の画面を入れ替える」で選び、`/var/lib/onliposos/client/display.conf` に覚える |
 | 起動ロゴ | Plymouth のテーマ `onliposos`（`rootfs/usr/share/plymouth/themes/onliposos`）。USB 起動メニューは GRUB のテーマ（`iso/boot/grub/theme`） |
 | 端末の秘密の情報 | キーリングは使わない。初回起動で作った鍵を TPM に封印（`systemd-creds`、`/etc/credstore.encrypted/onlipos-store-key`）し、Client は `$CREDENTIALS_DIRECTORY` の鍵で `/var/lib/onliposos/client/secure-store` を暗号化する（Client の `lib/storage/secure_store.dart`） |
 | ディスク | GPT: BIOS 起動 / EFI / `/boot`（ext4）/ LUKS2 + btrfs（`@` = `/`、`@data` = `/var/lib/onliposos`）。TPM があれば clevis で自動で開く（PCR 7）。開けないときは、インストール時に表示した回復キーを入力する。TPM がない機種は暗号化しない |

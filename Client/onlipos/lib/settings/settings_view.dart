@@ -113,6 +113,16 @@ class _SettingsViewState extends State<SettingsView> {
     }
   }
 
+  Future<void> _swapDisplays() async {
+    final ok = await OnLiPosOS.swapDisplays();
+    if (!mounted) return;
+    showMessage(
+      context,
+      ok ? '画面を入れ替えました' : '画面を入れ替えられませんでした',
+      ok ? MessageType.success : MessageType.error,
+    );
+  }
+
   // OnLiPosOS: 再起動・電源を切る
   Future<void> _power({required bool reboot}) async {
     final ok = await confirm(
@@ -238,6 +248,15 @@ class _SettingsViewState extends State<SettingsView> {
                             _displayCount >= 2
                                 ? '画面が$_displayCount台つながっています。レジの画面ではない方に全画面で出します'
                                 : '2つ目の画面がつながっていません。つなぐと、次に起動したときから出ます',
+                          ),
+                        ),
+                      if (OnLiPosOS.isRunning && _displayCount >= 2)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: OutlinedButton.icon(
+                            onPressed: _swapDisplays,
+                            icon: const Icon(Icons.swap_horiz),
+                            label: const Text('レジと客用表示の画面を入れ替える'),
                           ),
                         ),
                       SwitchListTile(

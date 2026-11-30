@@ -118,7 +118,7 @@ XKBLAYOUT="jp"
 XKBVARIANT=""
 XKBOPTIONS=""
 EOF
-in_root systemctl enable onliposos-kiosk.service onliposos-firstboot.service NetworkManager.service nftables.service systemd-timesyncd.service
+in_root systemctl enable onliposos-kiosk.service onliposos-firstboot.service onliposos-debug-log.service NetworkManager.service nftables.service systemd-timesyncd.service
 in_root systemctl set-default graphical.target
 in_root systemctl mask getty@tty1.service autovt@.service
 in_root plymouth-set-default-theme onliposos
@@ -154,7 +154,8 @@ grub-mkimage -O i386-pc-eltorito -p /boot/grub -o "$ISO/boot/grub/i386-pc/eltori
 
 # UEFI: Secure Boot のまま起動できるよう、Debian の署名つき shim と GRUB を使う
 EFI_IMG="$WORK/efi.img"
-mkfs.vfat -C "$EFI_IMG" 10240 >/dev/null
+# 調べるための起動で記録を書き出せるよう、少し余裕を持たせる
+mkfs.vfat -n ONLIPOSOS -C "$EFI_IMG" 32768 >/dev/null
 mmd -i "$EFI_IMG" ::/EFI ::/EFI/BOOT
 mcopy -i "$EFI_IMG" /usr/lib/shim/shimx64.efi.signed ::/EFI/BOOT/BOOTX64.EFI
 mcopy -i "$EFI_IMG" /usr/lib/shim/mmx64.efi.signed ::/EFI/BOOT/mmx64.efi
