@@ -20,6 +20,8 @@ services:
     build:
       context: ./onlipos/
     environment:
+      # DB の準備は db-prepare が1回だけ行う（同時に走ると落ちる）
+      SKIP_DB_PREPARE: "1"
       DB_USER: ${DB_USER}
       DB_NAME: ${DB_NAME}
       SECRET_KEY_BASE: ${SECRET_KEY_BASE}
@@ -111,6 +113,8 @@ services:
     build:
       context: ./onlipos/
     environment:
+      # DB の準備は db-prepare が1回だけ行う（同時に走ると落ちる）
+      SKIP_DB_PREPARE: "1"
       DB_USER: ${DB_USER}
       DB_NAME: ${DB_NAME}
       SECRET_KEY_BASE: ${SECRET_KEY_BASE}

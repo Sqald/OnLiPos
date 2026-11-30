@@ -2,7 +2,12 @@
 
 rm -rf /rails/tmp/pids/server.pid
 
-bin/rails db:prepare
-bin/rails assets:precompile
+# docker-compose では db-prepare コンテナが DB の準備を1回だけ行う。rails と worker でも同時に
+# 走ると「PG::InternalError: tuple concurrently updated」で落ち、起動も遅くなるので、
+# SKIP_DB_PREPARE=1 のときは行わない（コンテナを1つだけで動かすときのために、既定では行う）。
+# アセットはイメージを作るとき（Dockerfile）に用意済み。
+if [ "${SKIP_DB_PREPARE:-0}" != 1 ]; then
+  bin/rails db:prepare
+fi
 
 exec "${@}"
