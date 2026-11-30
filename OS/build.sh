@@ -27,6 +27,21 @@ done
 step() { echo "::group::$*" 2>/dev/null || true; echo "== $*"; }
 endstep() { echo "::endgroup::" 2>/dev/null || true; }
 
+# 配るもののソースコードの入手先（GPL などの条件）: 入っているパッケージと版の一覧と説明を ISO と一緒に置く
+write_manifest() {
+  local q='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n'
+  {
+    printf '# OnLiPosOS %s に入っている Debian のパッケージ\n' "$VERSION"
+    printf '# パッケージ\t版\tソースパッケージ\tソースの版\n'
+    dpkg-query --admindir="$ROOTFS/var/lib/dpkg" -W -f="$q" | sort
+    printf '# ISO の起動部分（BIOS 用 GRUB と UEFI 用 shim / GRUB）に使ったビルド環境のパッケージ\n'
+    dpkg-query -W -f="$q" grub-pc-bin grub-efi-amd64-signed shim-signed shim-helpers-amd64-signed | sort
+  } >"$ISO/packages.txt"
+  sed "s/@VERSION@/$VERSION/" "$HERE/SOURCES.txt" >"$ISO/SOURCES.txt"
+  cp "$ISO/packages.txt" "$OUT/onliposos-$VERSION-amd64.packages.txt"
+  cp "$ISO/SOURCES.txt" "$OUT/onliposos-$VERSION-amd64.SOURCES.txt"
+}
+
 step "ビルドに使う道具を入れる"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
@@ -127,6 +142,7 @@ cp "$(ls "$ROOTFS"/boot/initrd.img-* | sort -V | tail -n1)" "$ISO/live/initrd.im
 mksquashfs "$ROOTFS" "$ISO/live/filesystem.squashfs" -comp zstd -Xcompression-level 15 -noappend -quiet
 touch "$ISO/.disk/onliposos"
 echo "OnLiPosOS $VERSION amd64 $(date -u +%Y%m%d)" >"$ISO/.disk/info"
+write_manifest
 grub-mkfont -s 24 -o "$ISO/boot/grub/fonts/menu.pf2" /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
 grub-mkfont -s 16 -o "$ISO/boot/grub/fonts/small.pf2" /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
 

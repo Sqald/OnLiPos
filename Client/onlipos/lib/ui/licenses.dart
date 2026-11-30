@@ -1,0 +1,53 @@
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:onlipos/api/pos_api_client.dart';
+import 'package:onlipos/os/onliposos.dart';
+
+/// OnLiPos 自体のライセンス（リポジトリ直下の LICENSE と同じ）
+const onliposLicense = '''MIT License
+
+Copyright (c) 2026 Sqald
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.''';
+
+const onliposOsNotice =
+    'OnLiPosOS は Debian 13 のパッケージでできています。各パッケージのライセンスは '
+    '/usr/share/doc/<パッケージ名>/copyright にあり、入っているパッケージの一覧と'
+    'ソースコードの入手方法は ISO と一緒に配っている SOURCES.txt と packages.txt にあります。';
+
+bool _registered = false;
+
+/// 使っているソフトウェアのライセンス一覧を開く（Flutter と依存パッケージの分は自動で入る）
+void showAppLicenses(BuildContext context) {
+  if (!_registered) {
+    _registered = true;
+    LicenseRegistry.addLicense(() async* {
+      yield const LicenseEntryWithLineBreaks(['OnLiPos'], onliposLicense);
+      if (OnLiPosOS.isRunning) {
+        yield const LicenseEntryWithLineBreaks(['OnLiPosOS'], onliposOsNotice);
+      }
+    });
+  }
+  showLicensePage(
+    context: context,
+    applicationName: 'OnLiPos',
+    applicationVersion: PosApiClient.appVersion,
+    applicationLegalese: 'Copyright (c) 2026 Sqald\nMIT License',
+  );
+}

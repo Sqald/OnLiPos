@@ -39,6 +39,13 @@ OS/test/qemu-test.sh out/onliposos-*.iso screenshots
 
 起動ロゴの画像は `python3 OS/artwork/make-artwork.py` で `Logo/` から作り直せます。
 
+## ライセンスと配るとき
+
+- OnLiPos Client と `OS/` 以下は MIT License（リポジトリ直下の `LICENSE`）。Debian のパッケージはそれぞれのライセンスで、イメージの中に `/usr/share/doc/<パッケージ名>/copyright` を残しています。Client の画面では「設定 > ライセンス」で見られます。
+- ビルドすると ISO の横に `onliposos-<版>-amd64.packages.txt`（入っているパッケージ・ソースパッケージと版）と `SOURCES.txt`（ソースの入手方法）ができます。同じものが ISO の中にも入ります。
+- GPL のソフト（Linux、GRUB など）が入っているので、**ISO を公開するときは同じ場所にソースコード一式も置いてください**。`OS/fetch-sources.sh out/onliposos-<版>-amd64.packages.txt sources/` で snapshot.debian.org から、その版のソースパッケージを取れます。
+- 名前・ロゴは OnLiPosOS のもので、Debian のロゴは使いません（「Debian ベース」と書くのは問題ありません）。
+
 ## まだないもの
 
 - Client の画面からの Wi-Fi 設定（いまは有線 LAN のみ自動でつながる）

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/api/pos_api_client.dart';
 import 'package:onlipos/ui/common.dart';
+import 'package:onlipos/ui/licenses.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_session.dart';
 import 'package:onlipos/ui/app_header.dart';
@@ -164,6 +165,14 @@ class _SettingsViewState extends State<SettingsView> {
                           'OS',
                           'OnLiPosOS ${OnLiPosOS.version}${OnLiPosOS.isLive ? '（お試し中）' : ''}',
                         ),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.description_outlined),
+                        title: const Text('ライセンス'),
+                        subtitle: const Text('このアプリが使っているソフトウェアのライセンス'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => showAppLicenses(context),
+                      ),
                     ],
                   ),
                 ),
