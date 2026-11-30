@@ -37,6 +37,10 @@ export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=sway
 export GDK_BACKEND=wayland
 export LANG=ja_JP.UTF-8
+# Intel の GPU で画面を2つつなぐと、表示の切り替え（atomic commit）が「Device or resource busy」で
+# 失敗し、その画面の描き直しと Client の描画がお互いを待って止まることがある。古い方式（legacy）を使う
+export WLR_DRM_NO_ATOMIC=1
+
 # GPU の描画用デバイスがない機種（仮想マシンなど）ではソフトウェアで描く
 if ! ls /dev/dri/renderD* >/dev/null 2>&1; then
   export WLR_RENDERER=pixman

@@ -10,6 +10,8 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/lib/onliposos/persist-setup
 StandardOutput=journal+console
+# 止まっても起動は続ける（理由は /run/onliposos/persist-error に残り、Client の画面の下に出る）
+TimeoutStartSec=5min
 
 [Install]
 WantedBy=multi-user.target
