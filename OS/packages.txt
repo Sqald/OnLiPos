@@ -4,6 +4,8 @@
 systemd
 systemd-sysv
 systemd-timesyncd
+# 異常終了したときの記録（調べるための起動で USB に書き出す）
+systemd-coredump
 systemd-cryptsetup
 udev
 dbus

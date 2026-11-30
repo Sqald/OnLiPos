@@ -9,7 +9,10 @@ if [ "${ONLIPOSOS_MODE:-}" = install ] && grep -q 'onliposos.autoinstall=' /proc
   exec sudo -n /usr/sbin/onliposos-install auto
 fi
 
+# Client の出力と終わり方（異常終了のときはシグナル）を記録に残す（journalctl -t onlipos）
 while true; do
-  /usr/bin/onlipos
+  systemd-cat -t onlipos /usr/bin/onlipos
+  code=$?
+  echo "OnLiPos Client が終了しました（終了コード $code）" | systemd-cat -t onlipos -p warning
   sleep 1
 done
