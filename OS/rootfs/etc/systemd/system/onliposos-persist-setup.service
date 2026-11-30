@@ -9,7 +9,9 @@ Before=onliposos-firstboot.service onliposos-kiosk.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/lib/onliposos/persist-setup
-StandardOutput=journal+console
+# 画面には Plymouth のメッセージだけを出す（文字の画面は日本語を出せない）
+StandardOutput=journal
+StandardError=journal
 # 止まっても起動は続ける（理由は /run/onliposos/persist-error に残り、Client の画面の下に出る）
 TimeoutStartSec=5min
 

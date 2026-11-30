@@ -1,0 +1,11 @@
+#!/bin/sh
+# 起動中の画面（Plymouth）で日本語を出すフォントを initramfs に入れる。
+# 起動のごく初期には日本語のフォントがないため。使う文字だけを抜き出した小さいもの（build.sh で作る）
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+
+font=/usr/share/onliposos/boot-font.otf
+[ -f "$font" ] || exit 0
+mkdir -p "${DESTDIR}/usr/share/fonts/opentype/onliposos"
+cp "$font" "${DESTDIR}/usr/share/fonts/opentype/onliposos/"

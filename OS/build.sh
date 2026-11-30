@@ -48,7 +48,7 @@ apt-get update -q
 apt-get install -y -q --no-install-recommends \
   mmdebstrap ca-certificates squashfs-tools xorriso mtools dosfstools \
   grub-common grub-pc-bin grub-efi-amd64-bin grub-efi-amd64-signed shim-signed shim-helpers-amd64-signed \
-  fonts-dejavu-core
+  fonts-dejavu-core python3-fonttools
 endstep
 
 ROOTFS="$WORK/rootfs"
@@ -122,6 +122,11 @@ in_root systemctl enable onliposos-kiosk.service onliposos-firstboot.service onl
 in_root systemctl set-default graphical.target
 in_root systemctl mask getty@tty1.service autovt@.service
 in_root plymouth-set-default-theme onliposos
+# 起動中の画面で日本語を出すフォント（使う文字だけ。initramfs に入れる）
+mkdir -p "$ROOTFS/usr/share/onliposos"
+python3 "$HERE/artwork/make-boot-font.py" \
+  "$ROOTFS/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc" "$ROOTFS/usr/share/onliposos/boot-font.otf" \
+  "$HERE"/rootfs/usr/lib/onliposos/* "$HERE/rootfs/usr/share/plymouth/themes/onliposos/onliposos.plymouth"
 in_root update-initramfs -u -k all
 endstep
 

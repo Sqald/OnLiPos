@@ -146,9 +146,9 @@ rm -f "$work/usb.img"
 xorriso -indev "$iso" -outdev "$work/usb.img" -boot_image any replay \
   -map "$work/grub.cfg" /boot/grub/grub.cfg >/dev/null 2>&1
 truncate -s 4G "$work/usb.img"
-usb=(-drive if=none,id=usb,file="$work/usb.img",format=raw -device qemu-xhci -device usb-storage,drive=usb,bootindex=0)
+usb=(-drive if=none,id=usb,file="$work/usb.img",format=raw -device qemu-xhci -device usb-storage,drive=usb,bootindex=0,removable=on)
 # 1回目: 保存用の領域を作って再起動し、保存ありで立ち上がる
-run persist-first 30 120 180 -- "${usb[@]}"
+run persist-first 10 12 14 16 18 30 120 180 -- "${usb[@]}"
 grep -q "保存用の領域を作りました" "$out/persist-first-serial.log" \
   || { echo "保存用の領域を作れませんでした（persist-first-serial.log を確認）" >&2; exit 1; }
 grep -q "OnLiPosOS のモード: persistent" "$out/persist-first-serial.log" \

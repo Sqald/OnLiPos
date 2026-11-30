@@ -9,8 +9,22 @@ MIN_BYTES=$((1024 * 1024 * 1024))
 state=/run/onliposos
 mkdir -p "$state"
 
-fail() { echo "$1" >"$state/persist-error"; echo "保存用の領域を作れません: $1" >&2; exit 0; }
-message() { plymouth display-message --text="$1" 2>/dev/null || true; echo "$1"; }
+# 進み具合は起動中の画面（Plymouth、ロゴの下）に出す。細かい出力は記録（journal）にだけ残す
+message() {
+  echo "$1"
+  if plymouth --ping 2>/dev/null; then
+    plymouth show-splash 2>/dev/null || true
+    plymouth display-message --text="$1" 2>/dev/null || true
+  fi
+}
+fail() {
+  echo "$1" >"$state/persist-error"
+  echo "保存用の領域を作れません: $1" >&2
+  message "USB に保存できません。保存せずに起動します"
+  sleep 4
+  plymouth display-message --text="" 2>/dev/null || true
+  exit 0
+}
 
 # すでに保存ありで動いている
 if findmnt -rn -o TARGET | grep -q '^/run/live/persistence/'; then
@@ -49,9 +63,12 @@ udevadm settle --timeout=10 || true
 case "$disk" in *[0-9]) dev=${disk}p$num ;; *) dev=$disk$num ;; esac
 [ -b "$dev" ] || fail "作った領域（$dev）を使えません。"
 
-# USB メモリ全体に「空き」の印を付ける処理（discard）は、USB メモリによっては何分もかかるのでしない
-message "保存用の領域を初期化しています（数十秒かかります）…"
-mkfs.ext4 -q -F -E nodiscard,lazy_itable_init=1,lazy_journal_init=1 -L "$LABEL" "$dev" || fail "保存用の領域を初期化できません。"
+# - USB メモリ全体に「空き」の印を付ける処理（discard）は、USB メモリによっては何分もかかるのでしない
+# - 管理情報（inode の表）を後回しにすると、起動したあと裏で何十分も書き続け、遅い USB メモリでは
+#   ほかの書き込み（Client の画面の描画など）が止まる。管理情報を減らし（256KB に1つ）、ここで書き終える
+message "保存用の領域を初期化しています（1分ほどかかります）…"
+mkfs.ext4 -q -F -i 262144 -J size=32 -E nodiscard,lazy_itable_init=0,lazy_journal_init=0 -L "$LABEL" "$dev" \
+  || fail "保存用の領域を初期化できません。"
 message "保存の設定を書いています…"
 mnt=$(mktemp -d)
 mount "$dev" "$mnt" || fail "保存用の領域を開けません。"
