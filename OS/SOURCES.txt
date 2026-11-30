@@ -1,0 +1,20 @@
+OnLiPosOS @VERSION@ のライセンスとソースコード
+==============================================
+
+OnLiPosOS は Debian 13（trixie）のパッケージに、OnLiPos Client と OnLiPosOS 独自の
+設定・スクリプトを加えたものです。
+
+- OnLiPos Client と OnLiPosOS 独自の部分: MIT License
+  ソースコード: https://github.com/Sqald/OnLiPos （LICENSE、OS/ 以下）
+- Debian のパッケージ: それぞれのライセンス（GPL、LGPL、MIT など）
+  各パッケージのライセンス: 起動した OnLiPosOS の /usr/share/doc/<パッケージ名>/copyright
+  入っているパッケージと版: この ISO の packages.txt
+
+Debian のパッケージには手を加えていません。ソースコードは、packages.txt の
+ソースパッケージと版を指定して次から手に入ります。
+
+  https://snapshot.debian.org/package/<ソースパッケージ>/<ソースの版>/
+
+まとめて取るには、OnLiPos のリポジトリで次を実行します。
+
+  OS/fetch-sources.sh packages.txt <保存先のディレクトリ>

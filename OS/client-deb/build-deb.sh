@@ -7,11 +7,12 @@ bundle=$1 version=$2 out=$3
 pkg=$(mktemp -d)
 trap 'rm -rf "$pkg"' EXIT
 
-mkdir -p "$pkg/DEBIAN" "$pkg/opt/onlipos" "$pkg/usr/bin" "$pkg/usr/share/applications" "$pkg/usr/share/pixmaps"
+mkdir -p "$pkg/DEBIAN" "$pkg/opt/onlipos" "$pkg/usr/bin" "$pkg/usr/share/applications" "$pkg/usr/share/pixmaps" "$pkg/usr/share/doc/onlipos-client"
 cp -a "$bundle/." "$pkg/opt/onlipos/"
 ln -s /opt/onlipos/onlipos "$pkg/usr/bin/onlipos"
 here=$(cd "$(dirname "$0")" && pwd)
 cp "$here/../../Client/onlipos/assets/icon/icon.png" "$pkg/usr/share/pixmaps/onlipos.png"
+cp "$here/copyright" "$pkg/usr/share/doc/onlipos-client/copyright"
 cat >"$pkg/usr/share/applications/onlipos.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
