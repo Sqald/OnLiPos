@@ -5,6 +5,7 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:onlipos/startup/desktop_window.dart';
 import 'package:onlipos/customer_display/local_customer_display.dart';
 import 'package:onlipos/os/installer_view.dart';
 import 'package:onlipos/os/onliposos.dart';
@@ -19,7 +20,6 @@ import 'dart:io';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:onlipos/storage/secure_store.dart';
-import 'package:window_manager/window_manager.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 
@@ -115,22 +115,9 @@ class _MyAppState extends State<MyApp> {
       if (!OnLiPosOS.isInstaller) await LocalCustomerDisplay.startIfEnabled();
     } else if (!kIsWeb &&
         (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
-      await windowManager.ensureInitialized();
-
-      WindowOptions windowOptions = const WindowOptions(
-        size: Size(1280, 720),
-        title: 'OnLiPos',
-        center: true,
-        skipTaskbar: false,
-      );
-
-      windowManager.waitUntilReadyToShow(windowOptions, () async {
-        await windowManager.show();
-        await windowManager.focus();
-
-        // 修正ポイント3: ゴースト化を防ぐため、一呼吸（300ミリ秒）置いてから全画面化する
-        await Future.delayed(const Duration(milliseconds: 300));
-        await windowManager.setFullScreen(true);
+      // 最初の描画のあと（窓ができてから）に、大きさを決めて全画面にする
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await DesktopWindow.showMain();
         // 2つ目の画面があれば客用表示を出す
         await LocalCustomerDisplay.startIfEnabled();
       });

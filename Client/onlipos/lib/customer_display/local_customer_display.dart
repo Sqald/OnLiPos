@@ -12,12 +12,12 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:onlipos/startup/desktop_window.dart';
 import 'package:onlipos/customer_display/customer_display_screen.dart';
 import 'package:onlipos/os/onliposos.dart';
 import 'package:onlipos/storage/secure_store.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:screen_retriever/screen_retriever.dart';
-import 'package:window_manager/window_manager.dart';
 
 class LocalCustomerDisplay {
   static const envName = 'ONLIPOS_CUSTOMER_DISPLAY';
@@ -173,21 +173,18 @@ class _CustomerDisplayAppState extends State<CustomerDisplayApp> {
   Future<void> _placeWindow() async {
     // OnLiPosOS では画面管理（sway）が、窓の名前を見て2つ目の画面に全画面で出す
     if (OnLiPosOS.isRunning) return;
-    await windowManager.ensureInitialized();
     final primary = await screenRetriever.getPrimaryDisplay();
     final displays = await screenRetriever.getAllDisplays();
     final target = displays.firstWhere(
       (d) => d.id != primary.id,
       orElse: () => displays.last,
     );
-    await windowManager.waitUntilReadyToShow(
-      WindowOptions(title: LocalCustomerDisplay.windowTitle, size: target.size),
-      () async {
-        await windowManager.setPosition(target.visiblePosition ?? Offset.zero);
-        await windowManager.show(inactive: true);
-        await Future.delayed(const Duration(milliseconds: 300));
-        await windowManager.setFullScreen(true);
-      },
+    // 最初の描画のあと（窓ができてから）に動かす
+    await WidgetsBinding.instance.endOfFrame;
+    await DesktopWindow.showOn(
+      title: LocalCustomerDisplay.windowTitle,
+      position: target.visiblePosition ?? Offset.zero,
+      size: target.size,
     );
   }
 

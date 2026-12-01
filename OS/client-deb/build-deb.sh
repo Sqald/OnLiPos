@@ -27,7 +27,7 @@ Package: onlipos-client
 Version: $version
 Architecture: amd64
 Maintainer: OnLiPos <noreply@onlipos.invalid>
-Depends: libgtk-3-0t64 | libgtk-3-0, libsecret-1-0, libsqlite3-0, libstdc++6
+Depends: libgtk-3-0t64 | libgtk-3-0, libsecret-1-0, libsqlite3-0, libstdc++6, libx11-6, libxi6
 Section: misc
 Priority: optional
 Homepage: https://github.com/Sqald/OnLiPos
