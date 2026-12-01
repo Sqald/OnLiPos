@@ -38,6 +38,13 @@ services:
     depends_on:
       db-prepare:
         condition: service_completed_successfully
+    # /up に答えるかを確かめる（HTTPS の強制とホスト名の制限を通るよう、nginx 経由と同じヘッダーを付ける）
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS -o /dev/null -H 'Host: rails:3000' -H 'X-Forwarded-Proto: https' http://127.0.0.1:3000/up || exit 1" ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     restart: unless-stopped
 
   postgres:
