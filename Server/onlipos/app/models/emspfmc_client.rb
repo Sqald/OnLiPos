@@ -29,15 +29,21 @@ class EmspfmcClient
   def get(path, params = {}) = request(:get, path, params: params)
   def post(path, body) = request(:post, path, body: body)
 
+  # 一度に読むページ数の上限（相手が同じ next_cursor を返し続けても止まるように）
+  MAX_PAGES = 1000
+
   # 一覧 API（{ items:, next_cursor: }）をすべてのページまで読む
   def each_page(path, params = {})
     cursor = nil
-    loop do
+    seen = Set.new
+    MAX_PAGES.times do
       page = get(path, params.merge(cursor ? { cursor: cursor } : {}))
       Array(page["items"]).each { |item| yield item }
       cursor = page["next_cursor"].presence
-      break unless cursor
+      return unless cursor
+      raise Error, "EMSPFMC が同じページを繰り返し返しました" unless seen.add?(cursor)
     end
+    raise Error, "EMSPFMC の一覧が #{MAX_PAGES} ページを超えました"
   end
 
   private

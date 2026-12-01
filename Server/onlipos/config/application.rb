@@ -23,8 +23,13 @@ module Onlipos
     #
     # config.time_zone = "Central Time (US & Canada)"
     # config.eager_load_paths << Rails.root.join("extras")
-    config.hosts << "rails:3000"
-    config.hosts << ENV["HOST_NAME"] if ENV["HOST_NAME"].present?
+    # HOST_NAME を設定したときだけ、そのホスト名以外からのアクセスを断る（DNS リバインディング対策）。
+    # カンマ区切りで複数書ける（例: pos.example.com,192.168.1.10）。空なら IP アドレスでも開けるよう制限しない
+    host_names = ENV["HOST_NAME"].to_s.split(",").map(&:strip).reject(&:empty?)
+    if host_names.any?
+      config.hosts << "rails:3000"
+      config.hosts.concat(host_names)
+    end
     config.time_zone = "Tokyo"
     config.i18n.default_locale = :ja
     config.exceptions_app = self.routes

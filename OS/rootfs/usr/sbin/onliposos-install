@@ -233,6 +233,25 @@ cmd_run() {
       >"$TARGET/etc/default/grub.d/zz-onliposos-test.cfg"
   fi
 
+  # 起動メニューの書き換え（init=/bin/sh など）で、TPM が開けたディスクの管理者シェルを取られないようにする。
+  # 編集とコマンド行は、端末ごとの乱数で作った誰も知らないパスワードで閉じ、ふつうの起動だけはそのまま通す
+  local grub_pw grub_hash
+  grub_pw=$(head -c 32 /dev/urandom | base64 -w0)
+  grub_hash=$(printf '%s\n%s\n' "$grub_pw" "$grub_pw" | grub-mkpasswd-pbkdf2 | awk '/grub\.pbkdf2\./ { print $NF }')
+  unset grub_pw
+  [ -n "$grub_hash" ] || die "起動メニューの鍵を作れませんでした。"
+  cat >"$TARGET/etc/grub.d/01_onliposos-lock" <<EOF
+#!/bin/sh
+# OnLiPosOS: 起動メニューの編集とコマンド行を閉じる（パスワードはインストール時に端末ごとに作り、どこにも残さない）
+cat <<'GRUB'
+set superusers="onliposos"
+password_pbkdf2 onliposos $grub_hash
+GRUB
+EOF
+  chmod 0700 "$TARGET/etc/grub.d/01_onliposos-lock"
+  sed -i 's/^\(CLASS="--class gnu-linux --class gnu --class os\)"$/\1 --unrestricted"/' "$TARGET/etc/grub.d/10_linux"
+  grep -q -- '--unrestricted"$' "$TARGET/etc/grub.d/10_linux" || die "起動メニューの設定（10_linux）を変えられませんでした。"
+
   # USB 起動のときだけ使うもの（インストーラーの権限・Live 用の起動処理）を外す
   rm -f "$TARGET/etc/onliposos/live" "$TARGET/etc/sudoers.d/onliposos-live"
   : >"$TARGET/etc/machine-id"

@@ -21,7 +21,7 @@ cp sample.env .env
 `.env` で最低限見直す項目:
 
 - `SECRET_KEY_BASE`: 必須（未設定だと Rails が起動できません）
-- `HOST_NAME`: アクセスに使うホスト名（未設定でも動作します）
+- `HOST_NAME`: アクセスに使うホスト名。空ならどのホスト名・IP アドレスでも開けます。設定すると、それ以外の名前で開いたときは断ります（ドメインと LAN の IP アドレスの両方で使うときは `pos.example.com,192.168.1.10` のようにカンマ区切り）
 - `DB_USER` / `DB_NAME`
 - `FORCE_SSL`: HTTPS で運用する場合は `true`
 - `BACKUP_*`: バックアップの暗号化・外部保管・通知（任意。`sample.env` の説明を参照）

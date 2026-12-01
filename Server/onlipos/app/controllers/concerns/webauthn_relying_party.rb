@@ -16,7 +16,7 @@ module WebauthnRelyingParty
 
   def webauthn_allowed_origins
     origins = [ request.base_url ]
-    host = ENV["HOST_NAME"].presence
+    host = ENV["HOST_NAME"].to_s.split(",").first.to_s.strip.presence
     if host
       port = ENV["HOST_PORT"].presence
       origins << (port && port != "443" ? "https://#{host}:#{port}" : "https://#{host}")
