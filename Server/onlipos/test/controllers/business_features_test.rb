@@ -300,6 +300,11 @@ class BusinessFeaturesTest < ActionDispatch::IntegrationTest
     put "/api/v1/customer_display", params: { items: [ { name: "弁当", quantity: 1, subtotal: 1080 } ], total: 1080 }, headers: @auth, as: :json
     get customer_display_page_path(CustomerDisplay.last.token)
     assert_match "¥1,080", response.body
+    # 停止した端末の客用表示は出さない
+    @pos.update!(disabled_at: Time.current)
+    get customer_display_page_path(CustomerDisplay.last.token)
+    assert_response :not_found
+    @pos.update!(disabled_at: nil)
 
     sale = sell([ line(@food) ], 1080)
     get URI.parse(response.parsed_body["receipt_url"]).path

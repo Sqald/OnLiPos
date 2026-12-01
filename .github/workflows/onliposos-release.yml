@@ -1,7 +1,7 @@
 name: OnLiPosOS release
 
 # 版を付けて OnLiPosOS を配る（主に Public で使う）。
-#   git tag onliposos-v0.1.0 && git push origin onliposos-v0.1.0
+#   git tag onliposos-v1.0.0 && git push origin onliposos-v1.0.0（OS/VERSION と同じ版にすること）
 # ISO を作って試験し（onliposos.yml と同じ手順）、ISO と、GPL などの条件に沿って中のパッケージの
 # ソースコード一式を、同じ名前の Release に置く（ソースは 2GB ずつに分ける）。
 on:
@@ -12,7 +12,19 @@ permissions:
   contents: read
 
 jobs:
+  # タグの版と OS/VERSION が違うと、ISO の名前と Release の名前がずれるので止める
+  check_version:
+    name: Check version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          tag=${GITHUB_REF_NAME#onliposos-v}
+          version=$(cat OS/VERSION)
+          [ "$tag" = "$version" ] || { echo "::error::タグ ($tag) と OS/VERSION ($version) が違います"; exit 1; }
+
   build:
+    needs: check_version
     uses: ./.github/workflows/onliposos.yml
     # 呼ぶ側の権限が上限になる（onliposos.yml の中の Releases に置く処理が書き込みを求めるため）
     permissions:
@@ -44,9 +56,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag=${GITHUB_REF_NAME}
-          notes="OnLiPosOS ${tag#onliposos-v}
-          - onliposos-*.iso: USB メモリに balenaEtcher や Rufus（DD モード）で書く
-          - *.packages.txt: 入っている Debian のパッケージと版
-          - *-sources.tar.partNN: 中のパッケージのソースコード一式（つなげて展開: cat *-sources.tar.part* | tar -xf -）
-          - *.SOURCES.txt: ライセンスとソースコードの説明"
-          gh release create "$tag" --title "OnLiPosOS ${tag#onliposos-v}" --notes "$notes" out/*
+          version=${tag#onliposos-v}
+          client=$(awk '$1 == "onlipos-client" { print $2; exit }' out/onliposos-*-amd64.packages.txt)
+          sed -e "s/@VERSION@/$version/g" -e "s/@CLIENT_VERSION@/${client%%+*}/g" OS/release/notes.md > notes.md
+          gh release create "$tag" --title "OnLiPosOS $version" --notes-file notes.md out/*

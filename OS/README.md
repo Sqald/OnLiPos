@@ -25,6 +25,7 @@
 | 起動ロゴ | Plymouth のテーマ `onliposos`（`rootfs/usr/share/plymouth/themes/onliposos`）。USB 起動メニューは GRUB のテーマ（`iso/boot/grub/theme`） |
 | 端末の秘密の情報 | キーリングは使わない。初回起動で作った鍵を TPM に封印（`systemd-creds`、`/etc/credstore.encrypted/onlipos-store-key`）し、Client は `$CREDENTIALS_DIRECTORY` の鍵で `/var/lib/onliposos/client/secure-store` を暗号化する（Client の `lib/storage/secure_store.dart`） |
 | ディスク | GPT: BIOS 起動 / EFI / `/boot`（ext4）/ LUKS2 + btrfs（`@` = `/`、`@data` = `/var/lib/onliposos`）。TPM があれば clevis で自動で開く（PCR 7）。開けないときは、インストール時に表示した回復キーを入力する。TPM がない機種は暗号化しない。ミラーは両方のディスクを同じに分け、`/boot` は mdadm RAID1、データは btrfs RAID1（`degraded` 付きで、片方が無くても起動する）、EFI は両方に入れる |
+| 起動メニュー | インストールした OS の GRUB は、編集（`e`）とコマンド行（`c`）を、インストール時に端末ごとの乱数で作った誰も知らないパスワードで閉じる（`/etc/grub.d/01_onliposos-lock`、ふつうの起動は `--unrestricted` でそのまま通す）。起動オプションを書き換えて（`init=/bin/sh` など）、TPM が開けたディスクの管理者シェルを取られないようにするため。TPM は PCR 7（Secure Boot の状態と署名の鍵）だけを見るので、同じ Debian の署名の別の OS を USB から起動されると開けてしまう。お店に置く端末は、BIOS（UEFI）の設定にパスワードを付け、USB からの起動を止めておく |
 | 電源 | Client（`pos`）に許すのは電源・再起動・ネットワーク設定だけ（polkit） |
 | ネットワークの設定 | Client の初期設定・設定の画面の「ネットワークの設定」（`lib/os/network_view.dart`）。Wi-Fi の一覧から選んでつなぐ・有線 LAN の DHCP / 固定 IP。Client が `nmcli` で NetworkManager を操作する（polkit で pos に許してある）。お試し起動では再起動すると消える |
 | 通信 | 外から入る通信はすべて拒否（nftables） |

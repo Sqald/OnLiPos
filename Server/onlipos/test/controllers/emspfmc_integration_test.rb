@@ -77,6 +77,12 @@ class EmspfmcIntegrationTest < ActionDispatch::IntegrationTest
     assert_not @integration.valid?
   end
 
+  test "相手が同じ next_cursor を返し続けても、一覧の読み込みは止まる" do
+    EmspfmcClient.transport = ->(_method, _uri, _body) { [ 200, { "items" => [], "next_cursor" => "same" } ] }
+    error = assert_raises(EmspfmcClient::Error) { @integration.client.each_page("/api/v1/people") { } }
+    assert_match "繰り返し", error.message
+  end
+
   test "従業員を取り込み、名前・在籍状況を合わせる（管理画面で止めた人は止めたまま）" do
     existing = @user.employees.create!(code: "1001", name: "旧姓 花子", pin: "1234")
     manual = @user.employees.create!(code: "1003", name: "停止", disabled: "1")
