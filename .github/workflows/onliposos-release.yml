@@ -36,19 +36,7 @@ jobs:
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
 
       - name: Fetch the source packages (Debian 13)
-        run: |
-          list=$(ls out/*.packages.txt)
-          docker run --rm -v "$PWD:/src" -w /src debian:trixie bash -c '
-            set -e
-            sed -i "s/^Types: deb$/Types: deb deb-src/" /etc/apt/sources.list.d/debian.sources
-            apt-get update -q
-            apt-get install -y -q --no-install-recommends curl jq dpkg-dev ca-certificates >/dev/null
-            OS/fetch-sources.sh "$1" /src/sources
-            chown -R '"$(id -u):$(id -g)"' /src/sources
-          ' _ "$list"
-          name=$(basename "$list" .packages.txt)
-          tar -cf - -C sources . | split -b 1900M -d -a 2 - "out/$name-sources.tar.part"
-          ls -lh out
+        run: OS/release/fetch-sources-into.sh out
 
       - name: Publish
         env:

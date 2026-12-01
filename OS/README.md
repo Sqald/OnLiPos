@@ -7,7 +7,7 @@
 
 1. `onliposos-<版>-amd64.iso` を、balenaEtcher や Rufus（DD モード）で USB メモリに書く
    - 版を付けて配ったもの: Public の Releases（`onliposos-v<版>`、ソースコード一式つき）
-   - 開発中の最新: Private の Releases の「onliposos-latest」（main を更新するたびに、試験に通ったものへ置き直す）
+   - 開発中の最新: Public の Releases の「onliposos-latest」（開発版。main を更新するたびに、試験に通ったものへソースコード一式と一緒に置き直す）
 2. PC を USB メモリから起動し、メニューを選ぶ
    - **Try OnLiPosOS**: 入れずに試す。端末の登録などはメモリにだけ持ち、再起動すると消える（画面下に「お試し中」）。起動時に OS をメモリへ写す（`toram`）ので、起動後は USB メモリを読まない（メモリが足りない PC では USB から動く）
    - **Try OnLiPosOS (save to USB)**: USB メモリだけで動かし、端末の登録や未送信の会計を USB に残す。初回に USB の空き（1 GB 以上）へ保存用の領域（`onliposos-data`、live-boot の persistence）を作って再起動する。保存用の領域は暗号化しない（端末の秘密の情報の鍵だけは USB の中の鍵で暗号化）。ISO を書き直すと消える
