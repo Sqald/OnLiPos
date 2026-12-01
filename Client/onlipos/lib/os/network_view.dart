@@ -103,7 +103,11 @@ class _NetworkViewState extends State<NetworkView> {
     }
     await _run(
       '「${network.ssid}」につなぎ',
-      () => _nm.connectWifi(network.ssid, password: password),
+      () => _nm.connectWifi(
+        network.ssid,
+        password: password,
+        security: network.security,
+      ),
     );
     await _scan();
   }

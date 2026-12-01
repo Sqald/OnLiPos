@@ -259,22 +259,77 @@ class NetworkManagerClient {
     });
   }
 
-  /// Wi-Fi につなぐ（パスワードなしのネットワークは password を空に）
+  /// Wi-Fi につなぐ（パスワードなしのネットワークは password を空に）。
+  ///
+  /// `nmcli device wifi connect` は、前にパスワードを間違えて残った接続の設定を書き換えようとして
+  /// 「802-11-wireless-security.key-mgmt: property is missing」で失敗し続けることがある。
+  /// そのため、同じ名前（SSID）の設定は消してから、暗号の方式をはっきり指定して作り直す。
+  /// つなげなかったときは、作った設定も消す（次に試すときにまっさらから始める）。
   Future<void> connectWifi(
     String ssid, {
     String password = '',
     bool hidden = false,
+    String security = '',
   }) async {
+    await deleteWifiProfiles(ssid);
+    final name = 'onliposos-wifi-$ssid';
     await _nmcli([
-      '--wait',
-      '30',
-      'device',
+      'connection',
+      'add',
+      'type',
       'wifi',
-      'connect',
+      'con-name',
+      name,
+      'ssid',
       ssid,
-      if (password.isNotEmpty) ...['password', password],
-      if (hidden) ...['hidden', 'yes'],
+      'connection.autoconnect',
+      'yes',
+      if (hidden) ...['802-11-wireless.hidden', 'yes'],
+      if (password.isNotEmpty) ...[
+        'wifi-sec.key-mgmt',
+        keyManagement(security),
+        'wifi-sec.psk',
+        password,
+      ],
     ]);
+    try {
+      await _nmcli(['--wait', '30', 'connection', 'up', name]);
+    } on NetworkException {
+      try {
+        await _nmcli(['connection', 'delete', name]);
+      } on NetworkException {
+        // 消せなくても、次につなぐときに消す
+      }
+      rethrow;
+    }
+  }
+
+  /// 暗号の方式。WPA3 だけのネットワークは SAE、それ以外（WPA2 / WPA2+WPA3）は WPA-PSK
+  static String keyManagement(String security) {
+    final s = security.toUpperCase();
+    return s.contains('WPA3') && !s.contains('WPA2') && !s.contains('WPA1')
+        ? 'sae'
+        : 'wpa-psk';
+  }
+
+  /// 同じ名前（SSID）の Wi-Fi の接続の設定をすべて消す
+  Future<void> deleteWifiProfiles(String ssid) async {
+    final out = await _nmcli(['-t', '-f', 'UUID,TYPE', 'connection', 'show']);
+    for (final line in out.split('\n')) {
+      final f = splitTerse(line);
+      if (f.length < 2 || f[1] != '802-11-wireless') continue;
+      final saved = await _nmcli([
+        '-t',
+        '-g',
+        '802-11-wireless.ssid',
+        'connection',
+        'show',
+        f[0],
+      ]);
+      if (saved.trim() == ssid) {
+        await _nmcli(['connection', 'delete', f[0]]);
+      }
+    }
   }
 
   Future<void> disconnect(NetworkDevice device) async {

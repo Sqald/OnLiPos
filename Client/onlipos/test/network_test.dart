@@ -23,13 +23,23 @@ class FakeNmcli {
       ' ::20:WPA2\n';
   String? failWith;
 
+  /// 前にパスワードを間違えて残った接続の設定
+  String profiles =
+      'uuid-old:802-11-wireless\n'
+      'uuid-other:802-11-wireless\n'
+      'uuid-wired:802-3-ethernet\n';
+
   Future<ProcessResult> call(String command, List<String> args) async {
     calls.add(args);
-    if (failWith != null && args.contains('connect')) {
+    if (failWith != null && args.contains('up')) {
       return ProcessResult(0, 1, '', failWith);
     }
     String out = '';
-    if (args.join(' ') == '-t -f DEVICE,TYPE,STATE,CONNECTION device') {
+    if (args.join(' ') == '-t -f UUID,TYPE connection show') {
+      out = profiles;
+    } else if (args.contains('802-11-wireless.ssid')) {
+      out = args.last == 'uuid-old' ? 'Shop-WiFi\n' : 'Neighbor\n';
+    } else if (args.join(' ') == '-t -f DEVICE,TYPE,STATE,CONNECTION device') {
       out = devices;
     } else if (args.contains('IP4.ADDRESS,IP4.GATEWAY,IP4.DNS')) {
       out = args.last == 'enp2s0'
@@ -104,6 +114,56 @@ void main() {
     expect(fake.calls.last, containsAllInOrder(['connection', 'up']));
   });
 
+  test('前に失敗して残った設定は消してから、暗号の方式を指定して作り直す', () async {
+    await NetworkManagerClient.instance.connectWifi(
+      'Shop-WiFi',
+      password: 'secret123',
+      security: 'WPA2',
+    );
+    final deletes = fake.calls.where((c) => c.contains('delete')).toList();
+    expect(deletes, [
+      ['connection', 'delete', 'uuid-old'],
+    ]);
+    final add = fake.calls.firstWhere((c) => c.contains('add'));
+    expect(
+      add,
+      containsAllInOrder([
+        'ssid',
+        'Shop-WiFi',
+        'wifi-sec.key-mgmt',
+        'wpa-psk',
+        'wifi-sec.psk',
+        'secret123',
+      ]),
+    );
+    expect(fake.calls.last, [
+      '--wait',
+      '30',
+      'connection',
+      'up',
+      'onliposos-wifi-Shop-WiFi',
+    ]);
+  });
+
+  test('つなげなかったら作った設定を消す（次は新しいパスワードで作り直す）', () async {
+    fake.failWith = 'Error: Connection activation failed: Secrets were required, but not provided.';
+    await expectLater(
+      NetworkManagerClient.instance.connectWifi('Shop-WiFi', password: 'bad'),
+      throwsA(isA<NetworkException>()),
+    );
+    expect(fake.calls.last, [
+      'connection',
+      'delete',
+      'onliposos-wifi-Shop-WiFi',
+    ]);
+  });
+
+  test('WPA3 だけのネットワークは SAE', () {
+    expect(NetworkManagerClient.keyManagement('WPA3'), 'sae');
+    expect(NetworkManagerClient.keyManagement('WPA2 WPA3'), 'wpa-psk');
+    expect(NetworkManagerClient.keyManagement('WPA2'), 'wpa-psk');
+  });
+
   test('パスワードが違うときは分かる言葉にする', () async {
     fake.failWith = 'Error: Connection activation failed: Secrets were required, but not provided.';
     expect(
@@ -162,16 +222,10 @@ void main() {
     await tester.enterText(find.byType(EditableText).last, 'secret123');
     await tester.tap(find.text('つなぐ'));
     await tester.pump(const Duration(milliseconds: 100));
-    final connect = fake.calls.firstWhere((c) => c.contains('connect'));
+    final add = fake.calls.firstWhere((c) => c.contains('add'));
     expect(
-      connect,
-      containsAllInOrder([
-        'wifi',
-        'connect',
-        'Shop-WiFi',
-        'password',
-        'secret123',
-      ]),
+      add,
+      containsAllInOrder(['ssid', 'Shop-WiFi', 'wifi-sec.psk', 'secret123']),
     );
     await tester.pumpWidget(const SizedBox());
   });
