@@ -36,7 +36,7 @@ openssl rand -hex 64
 
 ## 3. Docker secrets の準備
 
-`Server/secrets/db_password.txt` に PostgreSQL のパスワードを1行で設定します。
+`Server/secrets/db_password.txt` に PostgreSQL のパスワードを1行で設定します（`Server/secrets/` の中は Git の管理外なので、コミットされません）。
 
 ```bash
 printf 'your-db-password\n' > secrets/db_password.txt
