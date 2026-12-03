@@ -63,10 +63,14 @@ jobs:
         with:
           name: onlipos-client-deb
           path: dist/onlipos-client.deb
-          retention-days: 7
+          # 同じ実行の中で ISO を作るときに使うだけなので 1 日で消す（保存容量の節約）
+          retention-days: 1
 
   iso:
     name: Build ISO
+    # ISO は重く（約 900MB）保存容量を食うので、main への push・手動・版付きの配布（workflow_call）のときだけ作る。
+    # PR では Client (.deb) のビルドまでを確かめる
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     needs: client_deb
     steps:
@@ -87,7 +91,8 @@ jobs:
         with:
           name: onliposos-iso
           path: out/
-          retention-days: 7
+          # 1 本およそ 900MB あり、保存しておくと容量を食う。配布は Releases（onliposos-latest・版付き）で行うので 1 日で消す
+          retention-days: 1
           compression-level: 0
 
   boot_test:
