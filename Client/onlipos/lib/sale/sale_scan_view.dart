@@ -725,7 +725,11 @@ class _SaleScanViewState extends State<SaleScanView> {
 
   Future<void> _transferToHost() async {
     if (AppSession.instance.training) {
-      showMessage(context, '練習中はホスト機へ送れません（練習の会計はこの端末で行います）', MessageType.error);
+      showMessage(
+        context,
+        '練習中はホスト機へ送れません（練習の会計はこの端末で行います）',
+        MessageType.error,
+      );
       return;
     }
     if (_scannedItems.isEmpty) {
