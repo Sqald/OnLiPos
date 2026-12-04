@@ -7,6 +7,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:onlipos/ui/app_session.dart';
 import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/scanner_buffer.dart';
 import 'package:onlipos/ui/app_theme.dart';
@@ -518,6 +519,10 @@ class _SaleListViewState extends State<SaleListView>
 
   // ─── クライアントモード：ホストへ転送 ────────────────────────
   Future<void> _transferToHost() async {
+    if (AppSession.instance.training) {
+      showMessage(context, '練習中はホスト機へ送れません（練習の会計はこの端末で行います）', MessageType.error);
+      return;
+    }
     final items = _cartItems;
 
     if (items.isEmpty) {
