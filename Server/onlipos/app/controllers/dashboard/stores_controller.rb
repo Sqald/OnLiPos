@@ -110,13 +110,13 @@ class Dashboard::StoresController < Dashboard::BaseController
 
   # この店舗の価格を、取り込みと同じ形の CSV で出力する
   def export_prices
-    csv = CSV.generate do |out|
-      out << %w[商品コード 商品名 基本価格 価格 期限]
+    # 商品名などが数式として実行されないよう、他の CSV と同じく CsvExport を通す（BOM も付く）
+    csv = CsvExport.generate(%w[商品コード 商品名 基本価格 価格 期限]) do |out|
       Price.where(store: @store).includes(:product).order(:product_id).each do |p|
         out << [ p.product.code, p.product.name, p.product.price, p.amount, p.ends_on&.iso8601 ]
       end
     end
-    send_data "\uFEFF" + csv, filename: "store_prices_#{@store.ascii_name}_#{Date.current}.csv", type: "text/csv; charset=UTF-8"
+    send_data csv, filename: "store_prices_#{@store.ascii_name}_#{Date.current}.csv", type: "text/csv; charset=UTF-8"
   end
 
   private

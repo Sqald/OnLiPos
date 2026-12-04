@@ -298,6 +298,10 @@ class BusinessFeaturesTest < ActionDispatch::IntegrationTest
 
     get export_prices_dashboard_store_path(@store)
     assert_match "T,茶,150,120,", response.body
+    # 数式として実行される商品名は、CSV では先頭に ' を付けて無害にする
+    tea.update!(name: "=1+1")
+    get export_prices_dashboard_store_path(@store)
+    assert_match "T,'=1+1,150,120,", response.body
 
     # 期限の翌日に同期すると基本価格に戻る
     Price.find_by!(store: @store, product: tea).update!(ends_on: Date.current)

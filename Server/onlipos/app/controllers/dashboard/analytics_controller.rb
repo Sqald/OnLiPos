@@ -105,7 +105,8 @@ class Dashboard::AnalyticsController < Dashboard::BaseController
   def analysis_csv
     a = @analysis
     unit_metric = a.metric_info[:label]
-    csv = CSV.generate do |out|
+    csv = CSV.generate do |raw|
+      out = CsvExport::Writer.new(raw) # 商品名などが数式として実行されないようにする
       out << [ "売上分析", "#{@from}〜#{@to}", "指標: #{unit_metric}", (a.include_refunds ? "返品控除後（純売上）" : "返品控除前") ]
       if a.cross?
         out << [ a.row_dimension[:label] ] + a.columns.map(&:last) + [ "合計" ]
