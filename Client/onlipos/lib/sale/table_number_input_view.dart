@@ -52,6 +52,7 @@ class _TableNumberInputViewState extends State<TableNumberInputView> {
       tables = await TableOrderApi.getActiveTables();
     } catch (_) {
       // フォールバック：ローカルストア
+      await TableOrderStore().ensureLoaded();
       tables = TableOrderStore().activeTables;
     }
     if (mounted) {

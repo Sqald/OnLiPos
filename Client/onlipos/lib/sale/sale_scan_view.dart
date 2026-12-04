@@ -148,6 +148,7 @@ class _SaleScanViewState extends State<SaleScanView> {
       items = await TableOrderApi.getItems(widget.tableNumber!);
     } catch (_) {
       // サーバー障害時はローカルフォールバック
+      await TableOrderStore().ensureLoaded();
       items = TableOrderStore().getItems(widget.tableNumber!);
     }
     if (!mounted) return;
@@ -170,7 +171,10 @@ class _SaleScanViewState extends State<SaleScanView> {
     // 練習の会計は、卓の注文としても残さない
     if (AppSession.instance.training) return;
     final snapshot = List<ScannedItem>.from(_scannedItems);
-    TableOrderApi.saveItems(widget.tableNumber!, snapshot).catchError((_) {
+    TableOrderApi.saveItems(widget.tableNumber!, snapshot).catchError((
+      _,
+    ) async {
+      await TableOrderStore().ensureLoaded();
       TableOrderStore().saveItems(widget.tableNumber!, snapshot);
     });
   }
@@ -506,7 +510,8 @@ class _SaleScanViewState extends State<SaleScanView> {
     );
     if (ok && mounted) {
       if (_isRestaurant && widget.tableNumber != null) {
-        TableOrderApi.clearTable(widget.tableNumber!).catchError((_) {
+        TableOrderApi.clearTable(widget.tableNumber!).catchError((_) async {
+          await TableOrderStore().ensureLoaded();
           TableOrderStore().clearTable(widget.tableNumber!);
         });
       }
@@ -596,7 +601,8 @@ class _SaleScanViewState extends State<SaleScanView> {
         TransferOrderApi.complete(transfer);
       }
       if (_isRestaurant && widget.tableNumber != null) {
-        TableOrderApi.clearTable(widget.tableNumber!).catchError((_) {
+        TableOrderApi.clearTable(widget.tableNumber!).catchError((_) async {
+          await TableOrderStore().ensureLoaded();
           TableOrderStore().clearTable(widget.tableNumber!);
         });
       }
