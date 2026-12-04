@@ -1,0 +1,64 @@
+#!/bin/sh
+# どの OnLiPos Client を起動するかを選ぶ（start-client から読み込む。単体では動かさない）。
+#
+# Client だけの更新は、OS の中の Client（/usr/bin/onlipos）ではなく、データの領域
+# （$ONLIPOSOS_DATA_DIR/app/current）に置かれる。更新しても、端末の登録・未送信の会計・設定には触れない。
+#   - OS に入っている版より新しいときだけ、更新した版を使う（OS を新しくして、そちらが新しければ OS の版）
+#   - 起動して 30 秒もたたずに異常終了することが 3 回続いた版は、使わずに OS の版へ戻す（app/bad/<版> を作る）
+#   - インストーラー（ONLIPOSOS_MODE=install）では、いつも OS の版を使う
+# 試験のために、次の環境変数で場所を差し替えられる:
+#   ONLIPOS_APP_DIR / ONLIPOS_BUILTIN / ONLIPOS_BUILTIN_VERSION
+
+client_app_dir() {
+  echo "${ONLIPOS_APP_DIR:-${ONLIPOSOS_DATA_DIR:-/var/lib/onliposos/client}/app}"
+}
+
+# 起動する Client の実行ファイルを 1 行で出す
+client_pick() {
+  _builtin=${ONLIPOS_BUILTIN:-/usr/bin/onlipos}
+  _app=$(client_app_dir)
+  if [ "${ONLIPOSOS_MODE:-}" = install ] || [ ! -x "$_app/current/onlipos" ] || [ ! -f "$_app/current/VERSION" ]; then
+    echo "$_builtin"
+    return
+  fi
+  _ver=$(head -n1 "$_app/current/VERSION")
+  case "$_ver" in
+    '' | *[!0-9A-Za-z.+-]*) echo "$_builtin"; return ;;
+  esac
+  if [ -e "$_app/bad/$_ver" ]; then
+    echo "$_builtin"
+    return
+  fi
+  _bv=${ONLIPOS_BUILTIN_VERSION:-$(dpkg-query -W -f='${Version}' onlipos-client 2>/dev/null || true)}
+  # 「+ビルド番号」は見ない。同じ版なら OS の版を使う
+  if [ -z "$_bv" ] || dpkg --compare-versions "${_ver%%+*}" gt "${_bv%%+*}"; then
+    echo "$_app/current/onlipos"
+  else
+    echo "$_builtin"
+  fi
+}
+
+# Client が終わったあとに呼ぶ。引数: 終了コード / 動いていた秒数 / 動かした実行ファイル
+client_note_exit() {
+  _code=$1 _secs=$2 _exe=$3
+  _app=$(client_app_dir)
+  case "$_exe" in
+    "$_app"/current/*) ;;
+    *) return 0 ;;
+  esac
+  if [ "$_code" -ne 0 ] && [ "$_secs" -lt 30 ]; then
+    _n=$(( $(cat "$_app/crash" 2>/dev/null || echo 0) + 1 ))
+    if [ "$_n" -ge 3 ]; then
+      _ver=$(head -n1 "$_app/current/VERSION" 2>/dev/null || true)
+      if [ -n "$_ver" ]; then
+        mkdir -p "$_app/bad" && : >"$_app/bad/$_ver"
+        echo "更新した Client $_ver が続けて異常終了したので使いません。OS の版へ戻します" | systemd-cat -t onlipos -p err 2>/dev/null || true
+      fi
+      rm -f "$_app/crash"
+    else
+      echo "$_n" >"$_app/crash"
+    fi
+  else
+    rm -f "$_app/crash"
+  fi
+}

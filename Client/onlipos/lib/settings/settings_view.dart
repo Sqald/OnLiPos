@@ -10,6 +10,7 @@ import 'package:onlipos/customer_display/local_customer_display.dart';
 import 'package:onlipos/operations/failed_sales_view.dart';
 import 'package:onlipos/os/network_view.dart';
 import 'package:onlipos/os/onliposos.dart';
+import 'package:onlipos/os/update/update_view.dart';
 import 'package:onlipos/sale/customer_display.dart';
 import 'package:onlipos/sale/sale_extras_api.dart';
 import 'package:onlipos/storage/secure_store.dart';
@@ -187,6 +188,21 @@ class _SettingsViewState extends State<SettingsView> {
                           onTap: () => Navigator.of(context).push(
                             MaterialPageRoute(
                               builder: (_) => const NetworkView(),
+                            ),
+                          ),
+                        ),
+                      if (OnLiPosOS.isRunning)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.system_update_alt),
+                          title: const Text('ソフトウェアの更新'),
+                          subtitle: const Text(
+                            'Client を新しい版にする（設定・会計のデータは消えません）',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const UpdateView(),
                             ),
                           ),
                         ),
