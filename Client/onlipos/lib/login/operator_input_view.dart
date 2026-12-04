@@ -71,6 +71,7 @@ class _OperatorInputViewState extends State<OperatorInputView> {
                   ? SaleListView(
                       operatorName: operator.name,
                       operatorId: operator.id,
+                      storeMode: storeMode,
                     )
                   : SaleScanView(
                       operatorName: operator.name,

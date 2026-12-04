@@ -36,10 +36,14 @@ class SaleListView extends StatefulWidget {
   final String operatorName;
   final int operatorId;
 
+  /// 飲食店モードでは、一覧からの会計は卓に結び付かない「持ち帰り（卓なし）」と見出しに出す
+  final String storeMode;
+
   const SaleListView({
     super.key,
     required this.operatorName,
     required this.operatorId,
+    this.storeMode = 'standard',
   });
 
   @override
@@ -951,7 +955,9 @@ class _SaleListViewState extends State<SaleListView>
         },
         child: Scaffold(
           appBar: AppHeader(
-            'お会計（一覧から選ぶ）',
+            widget.storeMode == 'restaurant'
+                ? 'お会計（一覧から選ぶ・持ち帰り／卓なし）'
+                : 'お会計（一覧から選ぶ）',
             subtitle: '担当: ${widget.operatorName}',
             onBack: _leave,
             actions: [
