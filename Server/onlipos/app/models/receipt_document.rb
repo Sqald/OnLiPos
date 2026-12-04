@@ -10,7 +10,7 @@ module ReceiptDocument
   module_function
 
   # lines / discounts は会計の受付時に組み立てた、割引前の明細と割引
-  def sale(sale, lines:, discounts:, tendered: nil, note: nil, receipt_url: nil)
+  def sale(sale, lines:, discounts:, tendered: nil, note: nil, receipt_url: nil, issued_coupon: nil)
     cash = sale.sale_payments.select(&:cash?).sum(&:amount)
     tendered = nil unless cash.positive? && tendered.to_i.between?(cash, MAX_TENDERED)
     online = !sale.offline?
@@ -35,7 +35,9 @@ module ReceiptDocument
       # オフライン会計のレシートは端末で先に印字されており、ポイントと電子レシートは載っていない
       "points_earned" => (sale.points_earned if online && sale.customer),
       "points_balance" => (sale.customer.reload.points if online && sale.customer),
-      "receipt_url" => (receipt_url if online)
+      "receipt_url" => (receipt_url if online),
+      # 自動発行したクーポン（次回使える）。オフライン会計では発行しない
+      "issued_coupon" => (CouponRule.receipt_entry(issued_coupon) if online)
     }
   end
 
@@ -99,7 +101,7 @@ module ReceiptDocument
       "invoice_number" => printed_text(source["invoice_number"]), "note" => printed_text(source["note"], 40), "lines" => lines, "discounts" => discounts,
       "subtotal_ex_tax" => integers[0], "tax_amount" => integers[1], "total_amount" => sale.total_amount, "tax_breakdown" => taxes, "payments" => paid,
       "tendered" => optional[0], "change" => optional[1], "footer" => printed_text(source["footer"], 1000),
-      "points_earned" => nil, "points_balance" => nil, "receipt_url" => nil
+      "points_earned" => nil, "points_balance" => nil, "receipt_url" => nil, "issued_coupon" => nil
     }
   rescue ArgumentError
     nil

@@ -48,6 +48,7 @@ import 'package:onlipos/sale/sale_scan_view.dart';
 import 'package:onlipos/sale/store_sales_view.dart';
 import 'package:onlipos/sale/table_number_input_view.dart';
 import 'package:onlipos/sale/weight_input_dialog.dart';
+import 'package:onlipos/settings/key_bindings_view.dart';
 import 'package:onlipos/settings/settings_view.dart';
 import 'package:onlipos/setup/setup_view.dart';
 import 'package:onlipos/startup/open_view.dart';
@@ -605,6 +606,7 @@ void main() {
     '44_option_dialog': () => _dialog((c) => showOptionSelectDialog(c, _bento)),
     // OnLiPosOS の USB 起動の「Install OnLiPosOS」
     '48_installer': () => const InstallerPage(),
+    '49_key_bindings': () => const _Pushed(KeyBindingsView()),
     // 画面のキーボード（⌨ ボタンで出す）を出したところ
     '46_keyboard_alphabet': () => const SetupPage(title: '初期設定'),
     '47_keyboard_kana': () =>

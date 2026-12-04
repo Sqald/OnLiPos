@@ -42,8 +42,14 @@ class Api::V1::PosDevicesController < Api::V1::BaseController
         password_digest: nil,
         password_expires_at: nil
       )
+      Current.ip_address = request.remote_ip
+      AuditLog.record("pos_login", target: @pos_token, account: user, actor: @pos_token, details: { "店舗" => store.name })
       render :login, status: :ok
     else
+      if @pos_token
+        Current.ip_address = request.remote_ip
+        AuditLog.record("pos_login_failed", target: @pos_token, account: user, actor: nil, details: { "店舗" => store.name })
+      end
       increment_pos_login_failures
       render json: { success: false, message: I18n.t("api.v1.pos_devices.login.failure") }, status: :unauthorized
     end

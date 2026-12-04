@@ -41,6 +41,10 @@ class MfaLoginTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
     get user_mfa_path
     assert_redirected_to new_user_session_path
+    # 失敗は操作履歴に残る（存在しないメールアドレスは残さない）
+    assert_equal({ "段階" => "パスワード", "理由" => "パスワードの誤り" }, AuditLog.where(user: @user, action: "sign_in_failed").sole.details)
+    post user_session_path, params: { user: { email: "nobody@example.com", password: "wrong" } }
+    assert_equal 1, AuditLog.where(action: "sign_in_failed").count
   end
 
   test "MFA未設定のユーザーは認証アプリを登録してからログインし、リカバリーコードが一度だけ表示される" do
@@ -107,6 +111,7 @@ class MfaLoginTest < ActionDispatch::IntegrationTest
     login_password
     5.times { post user_mfa_totp_path, params: { code: "000000" } }
     assert_redirected_to new_user_session_path
+    assert_equal 5, AuditLog.where(user: @user, action: "sign_in_failed").count
     get user_mfa_path
     assert_redirected_to new_user_session_path
   end

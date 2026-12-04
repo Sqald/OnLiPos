@@ -1,5 +1,5 @@
 <%# ダッシュボード: 商品の登録/編集フォーム。よく使う項目を先に、細かい設定は折りたたんで表示する %>
-<% has_detail = product.persisted? && (product.eat_in_tax_rate || product.eat_in_price || product.min_age || product.variant_group.present? || product.option_group_ids.any?) %>
+<% has_detail = product.persisted? && (product.eat_in_tax_rate || product.eat_in_price || product.min_age || product.point_rate || product.variant_group.present? || product.option_group_ids.any?) %>
 <%= form_with(model: [ :dashboard, product ], class: "dashboard-form") do |f| %>
   <%= form_errors(product) %>
 
@@ -52,11 +52,12 @@
   </fieldset>
 
   <details class="form-section" <%= "open" if has_detail %>>
-    <summary>くわしい設定<small>店内飲食・年齢確認・色やサイズ・オプション</small></summary>
+    <summary>くわしい設定<small>店内飲食・ポイント率・年齢確認・色やサイズ・オプション</small></summary>
     <div class="field-pair">
       <div class="field"><%= f.label :eat_in_price, "店内飲食の価格" %><div class="input-unit"><%= f.number_field :eat_in_price, min: 0 %><span>円</span></div><p class="field-hint">空欄なら通常の価格と同じです。</p></div>
       <div class="field"><%= f.label :eat_in_tax_rate, "店内飲食の消費税率" %><div class="input-unit"><%= f.number_field :eat_in_tax_rate, min: 0, max: 100 %><span>%</span></div><p class="field-hint">空欄なら通常の税率と同じです。</p></div>
     </div>
+    <div class="field"><%= f.label :point_rate, "ポイント率" %><div class="input-unit"><%= f.number_field :point_rate, min: 0, max: 100, step: 0.01 %><span>%</span></div><p class="field-hint">空欄ならお店の基本設定（何円で1ポイント）に従います。税込・税抜のどちらに付けるかも基本設定で決めます。</p></div>
     <div class="field"><%= f.label :min_age, "年齢確認" %><div class="input-unit"><%= f.number_field :min_age, min: 1, max: 100 %><span>歳以上</span></div><p class="field-hint">酒・たばこなどは 20 と入力すると、会計時に確認画面が出ます。</p></div>
     <div class="field-pair">
       <div class="field"><%= f.label :variant_group, "色・サイズ違いのグループ名" %><%= f.text_field :variant_group, placeholder: "例: Tシャツ" %></div>

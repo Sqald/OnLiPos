@@ -1,6 +1,6 @@
 # 店舗の管理画面。店舗の登録・編集・削除に加え、店舗別価格（デフォルト価格からの上書き）の設定を扱う。
 class Dashboard::StoresController < Dashboard::BaseController
-  before_action :set_store, only: [ :edit, :update, :destroy, :prices, :update_prices ]
+  before_action :set_store, only: [ :edit, :update, :destroy, :prices, :update_prices, :import_prices, :export_prices ]
 
   # 自ユーザー配下の店舗一覧
   def index
@@ -51,8 +51,7 @@ class Dashboard::StoresController < Dashboard::BaseController
 
   # 店舗別価格一覧・編集
   def prices
-    @products = current_account.products.where(status: :active).order(:code)
-    @prices_by_product_id = Price.where(store: @store).index_by(&:product_id)
+    load_price_page
   end
 
   # 店舗別価格の一括更新。送信された price_overrides を処理する。
@@ -60,6 +59,7 @@ class Dashboard::StoresController < Dashboard::BaseController
   def update_prices
     Price.transaction do
       price_params = params[:price_overrides] || {}
+      ends_params = params[:price_ends_on] || {}
       product_ids = price_params.keys.map(&:to_i)
       products_by_id = current_account.products.where(id: product_ids).index_by { |p| p.id.to_s }
       existing_prices = Price.where(store: @store, product_id: product_ids).index_by(&:product_id)
@@ -73,24 +73,64 @@ class Dashboard::StoresController < Dashboard::BaseController
           price.destroy if price.persisted?
         else
           amount = amount_str.to_i
-          if amount == product.price
+          ends_on = ends_params[product_id_str].presence&.then { |d| Date.iso8601(d) }
+          if amount == product.price && ends_on.nil?
             price.destroy if price.persisted?
           else
             price.amount = amount
+            price.ends_on = ends_on
             price.save!
           end
         end
       end
     end
-    redirect_to prices_dashboard_store_path(@store), notice: "店舗別価格を更新しました。"
-  rescue ActiveRecord::RecordInvalid => e
-    @products = current_account.products.where(status: :active).order(:code)
-    @prices_by_product_id = Price.where(store: @store).index_by(&:product_id)
+    redirect_to prices_dashboard_store_path(@store, q: params[:q].presence, page: params[:page].presence), notice: "店舗別価格を更新しました。"
+  rescue ActiveRecord::RecordInvalid, Date::Error => e
+    load_price_page
     flash.now[:alert] = "更新に失敗しました: #{e.message}"
     render :prices, status: :unprocessable_entity
   end
 
+  # 店舗価格を CSV で設定する（StorePriceImport を参照）
+  def import_prices
+    file = params[:file]
+    return redirect_to prices_dashboard_store_path(@store), alert: "CSVファイルを選択してください。" if file.blank?
+    return redirect_to prices_dashboard_store_path(@store), alert: "CSVファイルは5MB以内にしてください。" if file.size > ProductImport::MAX_SIZE
+
+    result = StorePriceImport.new(@store).run(ProductImport.decode(file.read))
+    if result.ok?
+      AuditLog.record("update", details: { "操作" => "店舗価格のCSV取込", "店舗" => @store.name, "設定" => result.updated, "基本価格に戻す" => result.removed })
+      redirect_to prices_dashboard_store_path(@store), notice: "店舗価格を #{result.updated} 件設定し、#{result.removed} 件を基本価格に戻しました。端末には次の同期で届きます。"
+    else
+      redirect_to prices_dashboard_store_path(@store), alert: "取り込めませんでした（何も変えていません）。#{result.errors.join(' / ')}"
+    end
+  rescue EncodingError
+    redirect_to prices_dashboard_store_path(@store), alert: "CSVの文字コードを判別できません。UTF-8 または Shift_JIS で保存してください。"
+  end
+
+  # この店舗の価格を、取り込みと同じ形の CSV で出力する
+  def export_prices
+    csv = CSV.generate do |out|
+      out << %w[商品コード 商品名 基本価格 価格 期限]
+      Price.where(store: @store).includes(:product).order(:product_id).each do |p|
+        out << [ p.product.code, p.product.name, p.product.price, p.amount, p.ends_on&.iso8601 ]
+      end
+    end
+    send_data "\uFEFF" + csv, filename: "store_prices_#{@store.ascii_name}_#{Date.current}.csv", type: "text/csv; charset=UTF-8"
+  end
+
   private
+
+  # 店舗価格の画面。商品が多いときのために、検索とページ分けをする
+  def load_price_page
+    products = current_account.products.where(status: :active)
+    if params[:q].present?
+      q = "%#{ActiveRecord::Base.sanitize_sql_like(params[:q].strip)}%"
+      products = products.where("products.code ILIKE ? OR products.name ILIKE ?", q, q)
+    end
+    @products = products.order(:code).page(params[:page]).per(200)
+    @prices_by_product_id = Price.where(store: @store, product_id: @products.map(&:id)).index_by(&:product_id)
+  end
 
   # 自ユーザー配下の店舗をIDで取得する
   def set_store

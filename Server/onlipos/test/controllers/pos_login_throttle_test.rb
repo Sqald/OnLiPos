@@ -42,4 +42,12 @@ class PosLoginThrottleTest < ActionDispatch::IntegrationTest
     attempt("PosPass1!", "198.51.100.20")
     assert_response :ok
   end
+
+  test "端末のログインの成功・失敗を操作履歴に残す" do
+    attempt("WrongPass1!", "203.0.113.20")
+    log = AuditLog.where(user: @user, action: "pos_login_failed").sole
+    assert_equal "203.0.113.20", log.ip_address
+    attempt("PosPass1!", "203.0.113.20")
+    assert AuditLog.exists?(user: @user, action: "pos_login")
+  end
 end

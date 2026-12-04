@@ -14,7 +14,7 @@ module NavigationHelper
         nav("返品一覧", dashboard_refunds_path, "refunds", keywords: "返金")
       ]),
       nav_group(:register, "レジのお金・記録", :register, [
-        nav("レジ精算（Z）", dashboard_register_sessions_path, "register_sessions", keywords: "締め 過不足 日計"),
+        nav("レジ精算の記録", dashboard_register_sessions_path, "register_sessions", keywords: "締め 過不足 日計 Z 精算レポート"),
         nav("レジ金の履歴", dashboard_cash_logs_path, "cash_logs", keywords: "開設 点検 釣銭"),
         nav("電子ジャーナル", dashboard_journals_path, "journals", keywords: "控え 改ざん 記録")
       ]),
@@ -29,6 +29,7 @@ module NavigationHelper
         nav("会員", dashboard_customers_path, "customers", keywords: "顧客 ポイント 掛売"),
         nav("自動値引き", dashboard_promotions_path, "promotions", keywords: "セール タイムセール まとめ買い"),
         nav("クーポン", dashboard_coupons_path, "coupons", keywords: "割引"),
+        nav("クーポンの自動発行", dashboard_coupon_rules_path, "coupon_rules", keywords: "割引 次回 レシートクーポン"),
         nav("予約", dashboard_reservations_path, "reservations", keywords: "来店 席")
       ]),
       nav_group(:stock, "在庫・仕入れ", :box, [
@@ -42,6 +43,7 @@ module NavigationHelper
       nav_group(:stores, "店舗・スタッフ", :store, [
         nav("店舗", dashboard_stores_path, "stores", keywords: "住所 店舗別価格"),
         nav("POS端末", dashboard_pos_devices_path, "pos_devices", keywords: "レジ パスワード 停止"),
+        nav("端末の一括設定", dashboard_device_profiles_path, "device_profiles", keywords: "Wi-Fi 802.1X VPN WireGuard 客用表示 OnLiPosOS"),
         nav("端末の初期設定", dashboard_provisionings_path, "provisionings", keywords: "プロビジョニング プリンター"),
         nav("従業員", dashboard_employees_path, "employees", keywords: "スタッフ 権限 PIN"),
         nav("勤怠", dashboard_attendances_path, "attendances", keywords: "出勤 退勤 打刻"),

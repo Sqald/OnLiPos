@@ -10,7 +10,7 @@
     <a class="skip-link" href="#main">本文へ移動</a>
     <header class="topbar">
       <button type="button" class="topbar-menu" aria-label="メニューを開く" aria-controls="sidebar" aria-expanded="false" data-app-shell-target="toggle" data-action="app-shell#toggle"><%= icon(:menu, size: 24) %><span>メニュー</span></button>
-      <%= link_to dashboard_root_path, class: "brand" do %><span class="brand-mark" aria-hidden="true">O</span>OnLiPos<% end %>
+      <%= link_to dashboard_root_path, class: "brand" do %><img class="brand-mark" src="<%= dashboard_logo_path(v: current_account.logo_version.first(8)) %>" alt="">OnLiPos<% end %>
       <span class="topbar-account" title="契約アカウント"><%= current_account.company_name.presence || [ current_account.last_name, current_account.first_name ].compact_blank.join(" ") %></span>
       <div class="topbar-right">
         <%= link_to dashboard_help_path, class: "topbar-link" do %><%= icon(:help) %><span>使い方</span><% end %>

@@ -3,7 +3,7 @@
 <% unless role_at_least?(:owner) %><p class="readonly-note"><%= icon(:info, size: 18) %>変更できるのは契約者だけです。</p><% end %>
 <div class="dashboard-content form-narrow">
   <%= form_errors(@account) %>
-  <%= form_with model: @account, url: dashboard_account_settings_path, method: :patch, scope: :user, class: "dashboard-form" do |f| %>
+  <%= form_with model: @account, url: dashboard_account_settings_path, method: :patch, scope: :user, class: "dashboard-form", multipart: true do |f| %>
     <fieldset class="form-section">
       <legend>インボイス・消費税</legend>
       <div class="field"><%= f.label :invoice_registration_number, "インボイスの登録番号" %><%= f.text_field :invoice_registration_number, placeholder: "T1234567890123", maxlength: 14 %><p class="field-hint">「T」と13桁の数字。レシートと領収書に印字されます。免税事業者の場合は空欄にしてください。</p></div>
@@ -11,10 +11,29 @@
     </fieldset>
     <fieldset class="form-section">
       <legend>ポイント</legend>
-      <div class="field"><%= f.label :point_yen_per_point, "いくらで1ポイント付けるか" %><div class="input-unit"><%= f.number_field :point_yen_per_point, min: 0 %><span>円ごと</span></div><p class="field-hint">0 にするとポイントを使いません。1ポイントは1円として使えます。</p></div>
+      <div class="field"><%= f.label :point_yen_per_point, "いくらで1ポイント付けるか" %><div class="input-unit"><%= f.number_field :point_yen_per_point, min: 0 %><span>円ごと</span></div><p class="field-hint">0 にすると、商品ごとのポイント率を決めた商品にだけポイントを付けます。1ポイントは1円として使えます。商品ごとの率は商品の「くわしい設定」で決められます。</p></div>
+      <div class="field"><%= f.label :point_basis, "ポイントを付ける金額" %><%= f.select :point_basis, [ [ "税込の金額", "tax_included" ], [ "税抜の金額", "tax_excluded" ] ] %><p class="field-hint">ポイントで払った分と値引きの分には付けません。</p></div>
+    </fieldset>
+    <fieldset class="form-section">
+      <legend>量り売りの値付けラベル</legend>
+      <div class="field"><label><%= f.check_box :instore_barcode_enabled %> 値付けラベルのコード（価格入りのインストアコード）を読む</label>
+        <p class="field-hint">計量器で印字した「先頭の番号 + 品番 + 価格 + チェックデジット」の13桁のバーコードを読むと、ラベルの価格で1点売ります。パックを作るたびに商品を登録する必要はありません。売上は商品ごとの点数と金額で集計します（重さは記録しません）。商品コードには品番（例: 01234）を登録してください。</p></div>
+      <div class="field"><%= f.label :instore_barcode_prefixes, "先頭の番号" %><%= f.text_field :instore_barcode_prefixes, placeholder: "02,20-29" %><p class="field-hint">お店で使う番号（JAN では 02 と 20〜29）。カンマで区切り、続く番号はハイフンでまとめられます。</p></div>
+      <div class="field"><%= f.label :instore_barcode_item_digits, "品番の桁数" %><div class="input-unit"><%= f.number_field :instore_barcode_item_digits, min: 3, max: 7 %><span>桁</span></div><p class="field-hint">残りの桁が価格になります（先頭2桁・品番5桁なら価格は5桁で99,999円まで）。</p></div>
+      <div class="field"><%= f.label :instore_price_tax_included, "ラベルの価格" %><%= f.select :instore_price_tax_included, [ [ "税込", true ], [ "税抜", false ] ] %><p class="field-hint">商品の税区分と違うときは、消費税の1円未満の設定で換算します。</p></div>
+    </fieldset>
+    <fieldset class="form-section">
+      <legend>ロゴ</legend>
+      <div class="field">
+        <p><img src="<%= dashboard_logo_path(v: @account.logo_version.first(8)) %>" alt="今のロゴ" class="logo-preview"></p>
+        <%= f.label :logo, "お店のロゴ" %><%= f.file_field :logo, accept: User::LOGO_TYPES.join(",") %>
+        <p class="field-hint">PNG / JPEG / WebP、1MB まで。画面の左上とレシートの先頭に使います。登録しないときは仮のロゴ（お会計）を使います。レシートには白黒で印字されるので、白い背景のはっきりした画像が向いています。</p>
+        <% if @account.logo.attached? %><label><%= check_box_tag "user[remove_logo]", "1", false %> 登録したロゴを消して仮のロゴに戻す</label><% end %>
+      </div>
     </fieldset>
     <fieldset class="form-section">
       <legend>レシート</legend>
+      <div class="field"><label><%= f.check_box :receipt_logo_enabled %> レシートの先頭にロゴを印字する</label></div>
       <div class="field"><%= f.label :receipt_footer, "レシートの最後に入れる文" %><%= f.text_field :receipt_footer, maxlength: 200, placeholder: "例: またのご来店をお待ちしております" %></div>
       <div class="field"><label><%= f.check_box :digital_receipt_enabled %> 電子レシート（QRコード）を使う</label></div>
     </fieldset>

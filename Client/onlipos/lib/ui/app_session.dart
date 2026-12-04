@@ -19,6 +19,15 @@ class AppSession extends ChangeNotifier {
   int pendingCount = 0;
   int failedCount = 0;
 
+  /// 練習モード（会計を売上に計上しない。画面とレシートに「練習」と出す）
+  bool training = false;
+
+  void setTraining(bool value) {
+    if (training == value) return;
+    training = value;
+    notifyListeners();
+  }
+
   /// 端末に保存した店舗名などを読み込む
   Future<void> loadStore() async {
     try {
@@ -40,6 +49,7 @@ class AppSession extends ChangeNotifier {
   void endBusiness() {
     operatorName = null;
     businessDate = null;
+    training = false;
     notifyListeners();
   }
 

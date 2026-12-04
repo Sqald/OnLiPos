@@ -47,6 +47,10 @@ class ScannedItem {
   bool eatIn;
   // 選択したオプション（1点あたりの追加料金を含む）
   final List<OptionItem> options;
+  // 値付けラベル（価格を埋め込んだインストアコード）で売る明細。labelPrice はラベルの価格を
+  // 商品の税区分に合わせた単価。重さは持たず、1点ずつ別の行にする
+  final String? labelBarcode;
+  final int? labelPrice;
   // 自動値引き（タイムセール）。CartPricing が会計時刻から設定する
   int? promotionPrice;
   String? promotionName;
@@ -62,16 +66,24 @@ class ScannedItem {
     this.weightGrams,
     this.eatIn = false,
     this.options = const [],
+    this.labelBarcode,
+    this.labelPrice,
   });
+
+  bool get isLabel => labelBarcode != null && labelPrice != null;
 
   /// セット商品1件を表す（構成商品ごとではなくセットとして送信する）
   bool get isBundle => bundleCode != null && components.isNotEmpty;
 
   int get optionsPrice => options.fold(0, (s, o) => s + o.price);
-  int get regularPrice => product.basePrice(eatIn) + optionsPrice;
+  int get regularPrice =>
+      (labelPrice ?? product.basePrice(eatIn)) + optionsPrice;
 
   int get price =>
-      (overridePrice ?? promotionPrice ?? product.basePrice(eatIn)) +
+      (overridePrice ??
+          labelPrice ??
+          promotionPrice ??
+          product.basePrice(eatIn)) +
       optionsPrice;
 
   int get taxRate => product.taxRateFor(eatIn);
@@ -80,6 +92,7 @@ class ScannedItem {
   bool canMerge(Product other, {bool eatIn = false}) =>
       product.id == other.id &&
       bundleCode == null &&
+      labelBarcode == null &&
       overridePrice == null &&
       weightGrams == null &&
       options.isEmpty &&
@@ -98,6 +111,8 @@ class ScannedItem {
     weightGrams: weightGrams,
     eatIn: eatIn,
     options: options,
+    labelBarcode: labelBarcode,
+    labelPrice: labelPrice,
   );
 
   // 小計。量り売り商品は重量(g)と100gあたり単価から算出する
@@ -131,6 +146,8 @@ class ScannedItem {
     'weight_grams': weightGrams,
     'eat_in': eatIn,
     'options': options.map((o) => o.toMap()).toList(),
+    'label_barcode': labelBarcode,
+    'label_price': labelPrice,
   };
 
   factory ScannedItem.fromJson(Map<String, dynamic> json) {
@@ -149,6 +166,8 @@ class ScannedItem {
       options: ((json['options'] as List<dynamic>?) ?? [])
           .map((o) => OptionItem.fromMap(o as Map<String, dynamic>))
           .toList(),
+      labelBarcode: json['label_barcode'] as String?,
+      labelPrice: (json['label_price'] as num?)?.toInt(),
     );
   }
 }

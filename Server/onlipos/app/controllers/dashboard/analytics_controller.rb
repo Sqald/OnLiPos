@@ -3,6 +3,8 @@ require "csv"
 # 売上分析画面。いつ・どこで・誰が・何を・いくつ・いくらで・どうやって売れたかを、
 # 任意の1軸 / 2軸（クロス集計）でグラフと表にして確認する。集計本体は SalesAnalysis。
 class Dashboard::AnalyticsController < Dashboard::BaseController
+  include HeavyQuery
+  around_action :limit_query_time, only: :index
   DEFAULT_DAYS = 30
   MAX_DAYS = 366 * 3
 

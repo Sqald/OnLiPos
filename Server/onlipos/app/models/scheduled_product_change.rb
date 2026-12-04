@@ -21,6 +21,8 @@ class ScheduledProductChange < ApplicationRecord
 
   # 適用日が来た変更を反映する。account を省略すると全契約が対象
   def self.apply_due!(account = nil)
+    # 期限の切れた店舗価格も、同じ時に基本価格へ戻す
+    Price.expire_due!(account)
     scope = due
     scope = scope.where(user: account) if account
     return 0 unless scope.exists?

@@ -167,7 +167,9 @@ class Api::V1::SalesController < Api::V1::BaseController
     # 適用日を迎えた価格・税率の変更を反映してから計算する
     ScheduledProductChange.apply_due!(@current_pos.store.user)
 
-    reserve_local_receipt_sequence
+    # 練習モード: いつもどおりに確かめてレシートを返すが、最後に取り消して何も残さない
+    training = ActiveModel::Type::Boolean.new.cast(params[:training]) || false
+    reserve_local_receipt_sequence unless training
 
     # BaseControllerのauthenticate_pos_tokenでセットされた @current_pos を使用
     payments = payment_params_array
@@ -197,6 +199,7 @@ class Api::V1::SalesController < Api::V1::BaseController
         save_sale_payments(payments)
         save_tax_breakdowns
         Loyalty.apply_sale!(@sale, recorded_payments(payments))
+        issued_coupon = CouponRule.issue_for(@sale) unless @sale.offline?
 
         # Saleモデルのコールバックで pos_token.next_receipt_sequence がインクリメントされているため、
         # 最新の状態をリロードして取得し、クライアントへ返す（オフライン会計用）
@@ -210,9 +213,14 @@ class Api::V1::SalesController < Api::V1::BaseController
 
         receipt = ReceiptDocument.sale(@sale, lines: @receipt_lines, discounts: @receipt_discounts,
                                        tendered: params[:tendered_amount], note: params[:receipt_note],
-                                       receipt_url: digital_receipt_url(@sale))
+                                       receipt_url: digital_receipt_url(@sale), issued_coupon: issued_coupon)
         receipt = ReceiptDocument.accept_printed(params[:printed_receipt], @sale) || receipt if @sale.offline?
         JournalEntry.create_from_sale!(@sale, @sale.saledetails, payments, receipt: receipt)
+
+        if training
+          render json: training_response(receipt), status: :ok
+          raise ActiveRecord::Rollback
+        end
 
         render json: {
           success: true,
@@ -481,6 +489,20 @@ class Api::V1::SalesController < Api::V1::BaseController
   end
 
   # トランザクションの確定後に外部へ通知する
+  # 練習の会計の応答。番号・電子レシート・ポイント・クーポンは本物と取り違えないように載せない
+  def training_response(receipt)
+    {
+      success: true,
+      training: true,
+      sale_id: nil,
+      receipt_number: "練習",
+      next_receipt_sequence: nil,
+      receipt_url: nil,
+      receipt: receipt.merge("receipt_number" => "練習", "receipt_url" => nil, "points_earned" => nil, "points_balance" => nil,
+                             "issued_coupon" => nil)
+    }
+  end
+
   def publish_sale_created
     sale = @sale
     ActiveRecord.after_all_transactions_commit { Webhook.publish(sale.user, "sale.created", SalePayload.sale(sale)) }
@@ -615,7 +637,7 @@ class Api::V1::SalesController < Api::V1::BaseController
   end
 
   DETAIL_KEYS = [ :product_id, :product_name, :product_code, :quantity, :unit_price, :subtotal, :tax_rate, :tax_amount, :tax_type, :bundle_code,
-                  :original_unit_price, :discount_reason, :weight_grams, :service_type, { options: [] } ].freeze
+                  :original_unit_price, :discount_reason, :weight_grams, :service_type, :label_barcode, { options: [] } ].freeze
 
   # 送信された明細（詳細）配列を Sale に紐づけて保存する。
   # セット商品コード付きは save_bundle_detail に委譲し、それ以外は通常商品として処理する。
@@ -647,9 +669,12 @@ class Api::V1::SalesController < Api::V1::BaseController
     options = resolve_options(product, attrs[:options])
     options_price = options.sum { |o| o["price"] }
 
+    # 値付けラベル（価格を埋め込んだインストアコード）で売る明細。重さは計量器の側だけが持つ
+    label_price = instore_label_price(attrs[:label_barcode], product, tax_rate)
+
     # 量り売り（計量）商品: price は100gあたりの単価。重量(g)の入力が必須
-    weight_grams = attrs[:weight_grams].presence&.to_i if product.sold_by_weight
-    if product.sold_by_weight && (weight_grams.blank? || weight_grams <= 0)
+    weight_grams = attrs[:weight_grams].presence&.to_i if product.sold_by_weight && label_price.nil?
+    if product.sold_by_weight && label_price.nil? && (weight_grams.blank? || weight_grams <= 0)
       raise ArgumentError, "量り売り商品には重量(g)の指定が必要です: #{product.name}"
     end
 
@@ -661,7 +686,11 @@ class Api::V1::SalesController < Api::V1::BaseController
     end
 
     # 通常価格・タイムセール以外の単価は値引き（価格変更）。権限を確認し、割引額はサーバーの通常価格から計算する
-    price_kind = price_policy.classify(product, unit_price, eat_in: eat_in, options_price: options_price)
+    price_kind = if label_price && unit_price == label_price + options_price
+      :regular
+    else
+      price_policy.classify(product, unit_price, eat_in: eat_in, options_price: options_price)
+    end
     original_unit_price = nil
     discount_amount = 0
     unless price_kind == :regular
@@ -696,8 +725,19 @@ class Api::V1::SalesController < Api::V1::BaseController
       original_unit_price: original_unit_price, discount_reason: sale_detail.discount_reason, weight_grams: weight_grams
     )
     @promotion_lines << PromotionLine.new(detail: sale_detail, product: product, quantity: quantity, unit_price: unit_price,
-                                          eligible: price_kind == :regular && weight_grams.nil?)
+                                          eligible: price_kind == :regular && weight_grams.nil? && label_price.nil?)
     deduct_stock(@sale.store, product, quantity, operator_employee)
+  end
+
+  # 値付けラベルのコードを読み、その明細の商品に当たれば単価（商品の税区分での額）を返す
+  def instore_label_price(code, product, tax_rate)
+    return nil if code.blank?
+
+    reader = InstoreBarcode.new(@sale.user)
+    label = reader.parse(code)
+    return nil unless label && reader.find_product(label, @sale.user.products)&.id == product.id
+
+    reader.unit_price(label, product, tax_rate)
   end
 
   PromotionLine = Struct.new(:detail, :product, :quantity, :unit_price, :eligible, keyword_init: true)

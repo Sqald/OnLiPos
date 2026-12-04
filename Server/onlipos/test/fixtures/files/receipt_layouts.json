@@ -109,7 +109,14 @@
           "original_unit_price": 10,
           "discount_reason": null
         }
-      ]
+      ],
+      "issued_coupon": {
+        "code": "AC-ABCD2345",
+        "name": "次回お買い物券",
+        "benefit": "¥100引き",
+        "condition": "¥1,000以上のお会計で使えます",
+        "ends_on": "2026-12-24"
+      }
     },
     "lines": [
       {
@@ -414,6 +421,69 @@
         "qr": null
       },
       {
+        "text": "--------------------------------",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "次回使えるクーポン",
+        "align": 1,
+        "bold": true,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "次回お買い物券",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "¥100引き",
+        "align": 1,
+        "bold": true,
+        "size": 3,
+        "qr": null
+      },
+      {
+        "text": "¥1,000以上のお会計で使えます",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "有効期限 2026-12-24 まで",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": "AC-ABCD2345"
+      },
+      {
+        "text": "AC-ABCD2345",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
+        "text": "--------------------------------",
+        "align": 1,
+        "bold": false,
+        "size": 0,
+        "qr": null
+      },
+      {
         "text": "ご利用ありがとうございます",
         "align": 1,
         "bold": false,
@@ -528,7 +598,8 @@
           "original_unit_price": null,
           "discount_reason": null
         }
-      ]
+      ],
+      "issued_coupon": null
     },
     "lines": [
       {

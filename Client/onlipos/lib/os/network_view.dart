@@ -26,6 +26,7 @@ class _NetworkViewState extends State<NetworkView> {
   List<NetworkDevice>? _devices;
   final Map<String, IpConfig> _ips = {};
   List<WifiNetwork>? _wifi;
+  bool? _vpn;
   String? _error;
   bool _scanning = false;
   String? _busy;
@@ -52,8 +53,15 @@ class _NetworkViewState extends State<NetworkView> {
       for (final d in devices) {
         ips[d.name] = await _nm.currentIp(d);
       }
+      bool? vpn;
+      try {
+        vpn = await _nm.vpnConnected();
+      } catch (_) {
+        vpn = null;
+      }
       if (!mounted) return;
       setState(() {
+        _vpn = vpn;
         _devices = devices;
         _ips
           ..clear()
@@ -95,6 +103,17 @@ class _NetworkViewState extends State<NetworkView> {
   }
 
   Future<void> _connectWifi(WifiNetwork network) async {
+    // 802.1X（企業向け）のネットワークは、ユーザー名とパスワードでつなぐ
+    if (network.security.contains('802.1X')) {
+      final eap = await _askEap(network.ssid);
+      if (eap == null) return;
+      await _run(
+        '「${network.ssid}」につなぎ',
+        () => _nm.connectWifi(network.ssid, eap: eap),
+      );
+      await _scan();
+      return;
+    }
     String password = '';
     if (network.secured) {
       final entered = await _askWifi(ssid: network.ssid);
@@ -121,6 +140,76 @@ class _NetworkViewState extends State<NetworkView> {
         entered.ssid,
         password: entered.password,
         hidden: true,
+      ),
+    );
+  }
+
+  /// 802.1X のユーザー名・パスワード・方式を聞く
+  Future<EapCredentials?> _askEap(String ssid) {
+    final identity = TextEditingController();
+    final password = TextEditingController();
+    var method = 'peap';
+    return showDialog<EapCredentials>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) {
+          void submit() {
+            if (identity.text.trim().isEmpty || password.text.isEmpty) return;
+            Navigator.pop(
+              ctx,
+              EapCredentials(
+                method: method,
+                identity: identity.text.trim(),
+                password: password.text,
+              ),
+            );
+          }
+
+          return AlertDialog(
+            title: Text('「$ssid」につなぐ（802.1X）'),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'peap', label: Text('PEAP')),
+                      ButtonSegment(value: 'ttls', label: Text('TTLS')),
+                    ],
+                    selected: {method},
+                    onSelectionChanged: (v) =>
+                        setDialog(() => method = v.first),
+                  ),
+                  const SizedBox(height: 12),
+                  TextEntry(
+                    controller: identity,
+                    decoration: const InputDecoration(labelText: 'ユーザー名'),
+                    allowKana: false,
+                    keyboardLayout: ScreenKeyboardLayout.alphabet,
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: 12),
+                  TextEntry(
+                    controller: password,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'パスワード'),
+                    allowKana: false,
+                    keyboardLayout: ScreenKeyboardLayout.alphabet,
+                    onSubmitted: (_) => submit(),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              OutlinedButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('やめる'),
+              ),
+              ElevatedButton(onPressed: submit, child: const Text('つなぐ')),
+            ],
+          );
+        },
       ),
     );
   }
@@ -247,6 +336,20 @@ class _NetworkViewState extends State<NetworkView> {
                 for (final d in devices.where(
                   (d) => d.type == NetworkDeviceType.wifi,
                 )) ...[_wifiCard(d), const SizedBox(height: 16)],
+                if (_vpn != null)
+                  SectionCard(
+                    title: 'VPN（管理画面の「端末の一括設定」から配られたもの）',
+                    child: Row(
+                      children: [
+                        Icon(
+                          _vpn! ? Icons.vpn_lock : Icons.vpn_key_off,
+                          color: _vpn! ? AppColors.success : AppColors.warning,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(_vpn! ? 'つながっています' : 'つながっていません'),
+                      ],
+                    ),
+                  ),
               ],
             ),
     );

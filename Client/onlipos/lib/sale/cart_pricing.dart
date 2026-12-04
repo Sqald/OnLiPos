@@ -169,7 +169,8 @@ class CartPricing {
   void _applyTimeSale(ScannedItem item, List<Promotion> active) {
     item.promotionPrice = null;
     item.promotionName = null;
-    if (item.isBundle || item.overridePrice != null) return;
+    // 値付けラベルの明細はラベルの価格で売る（サーバーも値引きの対象にしない）
+    if (item.isBundle || item.overridePrice != null || item.isLabel) return;
     final base = item.product.basePrice(item.eatIn);
     for (final p in active.where(
       (p) => p.isTimeSale && p.targets(item.product),
@@ -187,7 +188,8 @@ class CartPricing {
       item.bundleCode == null &&
       item.overridePrice == null &&
       item.promotionPrice == null &&
-      item.weightGrams == null;
+      item.weightGrams == null &&
+      !item.isLabel;
 
   // サーバーと同じ単位の行に分ける。セット商品は販売価格を構成商品の定価比で按分し、端数は最後に寄せる
   List<PricedLine> _linesOf(ScannedItem item) {
@@ -268,6 +270,7 @@ class CartPricing {
         'original_unit_price': item.regularPrice,
       if (item.discountReason != null) 'discount_reason': item.discountReason,
       if (item.weightGrams != null) 'weight_grams': item.weightGrams,
+      if (item.labelBarcode != null) 'label_barcode': item.labelBarcode,
     };
   }
 

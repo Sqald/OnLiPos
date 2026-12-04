@@ -1,7 +1,33 @@
-<%# ダッシュボード: 店舗別の価格（商品の基本価格を、この店舗だけ上書きする）。空欄なら基本価格を使う %>
-<%= page_header "#{@store.name} の価格", back: true, lead: "この店舗だけ値段を変えたい商品に入力してください。空欄の商品は、基本価格のまま販売します。" %>
+<%# ダッシュボード: 店舗別の価格（商品の基本価格を、この店舗だけ上書きする）。空欄なら基本価格を使う。
+    期限を入れると、その日を過ぎたら基本価格に戻る。CSV でまとめて設定・出力もできる %>
+<%= page_header "#{@store.name} の価格", back: true, lead: "この店舗だけ値段を変えたい商品に入力してください。空欄の商品は、基本価格のまま販売します。期限を入れると、その日を過ぎたら基本価格に戻ります。" do %>
+  <%= link_to export_prices_dashboard_store_path(@store), class: "btn btn-secondary", data: { turbo: false } do %><%= icon(:download, size: 18) %>CSVで出力<% end %>
+<% end %>
+<% if can_write? %>
+  <details class="card form-section" style="margin-bottom: 1rem">
+    <summary>CSVでまとめて設定する</summary>
+    <%= form_with url: import_prices_dashboard_store_path(@store), method: :post, multipart: true, class: "dashboard-form" do |f| %>
+      <p class="field-hint">1行目に「商品コード,価格,期限」の見出しを入れ、変えたい商品だけを書いてください（期限は 2026-12-31 の形、空欄なら無期限）。価格を空欄にした商品は基本価格に戻します。1行でも誤りがあると、何も変えずに誤りのある行をお知らせします。UTF-8 / Shift_JIS のどちらでも読めます。</p>
+      <div class="field"><%= f.file_field :file, accept: ".csv,text/csv", "aria-label": "店舗価格のCSVファイル" %></div>
+      <div class="actions"><%= f.submit "取り込む", class: "btn btn-primary" %></div>
+    <% end %>
+  </details>
+<% end %>
+<div class="filters">
+  <%= form_with url: prices_dashboard_store_path(@store), method: :get do |f| %>
+    <div class="filter-row">
+      <div class="filter-item"><%= f.label :q, "商品コード・商品名" %><%= f.search_field :q, value: params[:q] %></div>
+      <div class="filter-item"><%= f.submit "探す", class: "btn btn-primary", name: nil %></div>
+    </div>
+  <% end %>
+</div>
 <%= form_with url: update_prices_dashboard_store_path(@store), method: :patch do |f| %>
-  <%= data_table([ "商品コード", "商品名", "基本価格", "この店舗の価格（円）" ], @products.map { |p|
-        [ p.code, p.name, yen(p.price), text_field_tag("price_overrides[#{p.id}]", @prices_by_product_id[p.id]&.amount, placeholder: p.price.to_s, type: "number", min: "0", style: "max-width: 150px", "aria-label": "#{p.name} のこの店舗の価格") ] }, empty: "商品がまだ登録されていません。") %>
+  <%= hidden_field_tag :q, params[:q] %><%= hidden_field_tag :page, params[:page] %>
+  <%= data_table([ "商品コード", "商品名", "基本価格", "この店舗の価格（円）", "期限" ], @products.map { |p|
+        current = @prices_by_product_id[p.id]
+        [ p.code, p.name, yen(p.price),
+          text_field_tag("price_overrides[#{p.id}]", current&.amount, placeholder: p.price.to_s, type: "number", min: "0", style: "max-width: 150px", "aria-label": "#{p.name} のこの店舗の価格"),
+          date_field_tag("price_ends_on[#{p.id}]", current&.ends_on, "aria-label": "#{p.name} の店舗価格の期限") ] }, empty: "商品が見つかりません。") %>
+  <div class="pagination-wrapper"><%= paginate @products, params: { q: params[:q] } %></div>
   <% if @products.any? && can_write? %><div class="sticky-actions card" style="margin-top: 1rem"><%= f.submit "価格を保存", class: "btn btn-primary" %></div><% end %>
 <% end %>

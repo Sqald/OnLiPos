@@ -12,6 +12,7 @@ import 'package:onlipos/os/onliposos.dart';
 import 'package:onlipos/sale/offline_sale_repository.dart';
 import 'package:onlipos/sale/send_to_api.dart';
 import 'package:onlipos/ui/app_session.dart';
+import 'package:onlipos/cash/cash_difference_warning.dart';
 import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
@@ -120,6 +121,7 @@ class _CashCloseViewState extends State<CashCloseView> {
   Future<void> _submit() async {
     if (_isLoading) return;
 
+    if (!await confirmCashDifference(context, _diffAmount) || !mounted) return;
     final diff = _diffAmount ?? 0;
     final ok = await confirm(
       context,

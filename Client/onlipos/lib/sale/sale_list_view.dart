@@ -1,5 +1,11 @@
 // 一覧選択方式の売上登録画面（バーコードスキャンではなく、商品/セット一覧から
 // タップして数量を増減させるUI）。商品タブとセット商品タブを切り替えて操作する。
+//
+// 商品が多くても重くならないよう、商品は端末の DB から 100 件ずつ読み、
+// 選んだ商品だけをカート（_cart）に持つ。カテゴリは「食品 → 精肉」のように階層でたどれ、
+// 一覧を大きいボタンの並び（タイル）に切り替えられる（端末ごとに覚える）。
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/scanner_buffer.dart';
@@ -15,10 +21,12 @@ import 'package:onlipos/product/product_repository.dart';
 import 'package:onlipos/sale/cart_pricing.dart';
 import 'package:onlipos/sale/option_select_dialog.dart';
 import 'package:onlipos/sale/payment_view.dart';
+import 'package:onlipos/sale/instore_barcode.dart';
 import 'package:onlipos/sale/weight_input_dialog.dart';
 import 'package:onlipos/sale/sale_item.dart';
 import 'package:onlipos/sale/price_edit_dialog.dart';
 import 'package:onlipos/sale/transfer_order_api.dart';
+import 'package:onlipos/ui/key_bindings.dart';
 import 'package:onlipos/ui/text_entry.dart';
 
 // ─── ウィジェット ─────────────────────────────────────────────────
@@ -39,13 +47,28 @@ class SaleListView extends StatefulWidget {
 
 class _SaleListViewState extends State<SaleListView>
     with SingleTickerProviderStateMixin {
+  static const _pageSize = 100;
+  static const _tilesKey = 'ListViewTiles';
+  static const _storage = SecureStore();
+
   final ProductRepository _repo = ProductRepository();
   final TextEditingController _searchController = TextEditingController();
 
-  List<ScannedItem> _allProductItems = [];
-  List<ScannedItem> _filteredProductItems = [];
-  List<ScannedItem> _allBundleItems = [];
-  List<ScannedItem> _filteredBundleItems = [];
+  // 選んだ商品（新しいものが先）。セット商品は _bundleItems の数量で持つ
+  final List<ScannedItem> _cart = [];
+  // いま見せている商品（_pageSize 件ずつ読み足す）
+  List<ScannedItem> _pageItems = [];
+  bool _hasMore = false;
+  bool _loadingMore = false;
+  int _offsetLoaded = 0;
+  int _loadToken = 0;
+  Timer? _searchDebounce;
+
+  List<ScannedItem> _bundleItems = [];
+  List<ProductCategory> _categories = [];
+  // たどっているカテゴリ（空 = すべて）
+  final List<ProductCategory> _path = [];
+  bool _tiles = false;
 
   bool _isLoading = true;
   late TabController _tabController;
@@ -57,45 +80,60 @@ class _SaleListViewState extends State<SaleListView>
   CartPricing _pricing = const CartPricing();
   static const bool _eatIn = false;
 
-  // 数量が1以上の行（これがそのままカートになる）
-  List<ScannedItem> get _cart => [
-    ..._allProductItems,
-    ..._allBundleItems,
-  ].where((i) => i.quantity > 0).toList();
+  String get _query => _searchController.text.trim();
 
-  CartQuote get _quote => _pricing.quote(_cart);
+  // 数量が1以上の行（これがそのままカートになる）
+  List<ScannedItem> get _cartItems => [
+    ..._cart.where((i) => i.quantity > 0),
+    ..._bundleItems.where((i) => i.quantity > 0),
+  ];
+
+  CartQuote get _quote => _pricing.quote(_cartItems);
   int get _totalItems => _quote.itemCount;
   int get _totalAmount => _quote.total;
   int get _totalTax => _quote.tax;
+
+  List<ScannedItem> get _filteredBundles {
+    final q = _query.toLowerCase();
+    if (q.isEmpty) return _bundleItems;
+    return _bundleItems
+        .where(
+          (i) =>
+              i.product.name.toLowerCase().contains(q) ||
+              i.product.code.toLowerCase().contains(q),
+        )
+        .toList();
+  }
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
-    _searchController.addListener(_applyFilter);
+    _searchController.addListener(_onSearchChanged);
     _loadPosRole();
+    KeyBindings.instance.load();
     _loadData();
   }
 
   Future<void> _loadPosRole() async {
-    const storage = SecureStore();
-    final role = await storage.read(key: 'PosRole') ?? 'standard';
+    final role = await _storage.read(key: 'PosRole') ?? 'standard';
     if (mounted) setState(() => _posRole = role);
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _tabController.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
-  // 商品・セット一覧をローカルDBから読み込み、セット商品は事前に価格・税額を計算する
+  // 設定・カテゴリ・セット商品を読み、最初のページを読む
   Future<void> _loadData() async {
-    final products = await _repo.getAllProducts();
-    final bundles = await _repo.getAllBundles();
-
     final pricing = await CatalogService.instance.cartPricing();
+    final categories = await CatalogService.instance.categories();
+    final tiles = await _storage.read(key: _tilesKey) == 'true';
+    final bundles = await _repo.getAllBundles();
     final List<ScannedItem> bundleItems = [];
     for (final b in bundles) {
       final item = await _repo.bundleItem(b, quantity: 0);
@@ -105,54 +143,144 @@ class _SaleListViewState extends State<SaleListView>
     if (!mounted) return;
     setState(() {
       _pricing = pricing;
-      _allProductItems = products
-          .map((p) => ScannedItem(product: p, quantity: 0, eatIn: _eatIn))
-          .toList();
-      // タイムセールの価格を一覧に反映する
-      _pricing.quote(_allProductItems);
-      _allBundleItems = bundleItems;
+      _categories = [...categories]
+        ..sort((a, b) {
+          final order = a.displayOrder.compareTo(b.displayOrder);
+          return order != 0 ? order : a.name.compareTo(b.name);
+        });
+      _tiles = tiles;
+      _bundleItems = bundleItems;
       _isLoading = false;
-      _applyFilter();
+    });
+    await _reload();
+  }
+
+  // ─── 商品の読み込み（ページ単位） ───────────────────────────
+
+  void _onSearchChanged() {
+    setState(() {});
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 250), _reload);
+  }
+
+  /// いま見ているカテゴリと、その下のすべてのカテゴリ（null = すべての商品）
+  Set<int>? get _categoryIds {
+    if (_path.isEmpty) return null;
+    final ids = <int>{_path.last.id};
+    var added = true;
+    while (added) {
+      added = false;
+      for (final c in _categories) {
+        if (c.parentId != null && ids.contains(c.parentId) && ids.add(c.id)) {
+          added = true;
+        }
+      }
+    }
+    return ids;
+  }
+
+  List<ProductCategory> get _childCategories {
+    final parent = _path.isEmpty ? null : _path.last.id;
+    return _categories.where((c) => c.parentId == parent).toList();
+  }
+
+  Future<void> _reload() async {
+    final token = ++_loadToken;
+    final products = await _repo.browse(
+      query: _query,
+      categoryIds: _categoryIds,
+      limit: _pageSize,
+    );
+    if (!mounted || token != _loadToken) return;
+    setState(() {
+      _pageItems = _groupVariants(_displayItems(products));
+      _hasMore = products.length == _pageSize;
+      _offsetLoaded = products.length;
     });
   }
 
-  // 検索文字列（商品名・コード）で表示リストを絞り込む
-  void _applyFilter() {
-    final q = _searchController.text.trim().toLowerCase();
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    _loadingMore = true;
+    final token = _loadToken;
+    final products = await _repo.browse(
+      query: _query,
+      categoryIds: _categoryIds,
+      limit: _pageSize,
+      offset: _offsetLoaded,
+    );
+    _loadingMore = false;
+    if (!mounted || token != _loadToken) return;
     setState(() {
-      if (q.isEmpty) {
-        _filteredProductItems = _groupVariants(_allProductItems);
-        _filteredBundleItems = List.of(_allBundleItems);
-      } else {
-        _filteredProductItems = _groupVariants(
-          _allProductItems.where(
-            (i) =>
-                i.product.name.toLowerCase().contains(q) ||
-                i.product.code.toLowerCase().contains(q),
-          ),
-        );
-        _filteredBundleItems = _allBundleItems
-            .where(
-              (i) =>
-                  i.product.name.toLowerCase().contains(q) ||
-                  i.product.code.toLowerCase().contains(q),
-            )
-            .toList();
-      }
+      final shown = _pageItems.map((i) => i.product.variantGroup).toSet();
+      _pageItems = [
+        ..._pageItems,
+        ..._groupVariants(_displayItems(products)).where(
+          (i) =>
+              i.product.variantGroup == null ||
+              shown.add(i.product.variantGroup),
+        ),
+      ];
+      _hasMore = products.length == _pageSize;
+      _offsetLoaded += products.length;
     });
   }
+
+  // 一覧に見せる行（タイムセールの価格を反映する）
+  List<ScannedItem> _displayItems(List<Product> products) {
+    final items = products
+        .map((p) => ScannedItem(product: p, quantity: 0, eatIn: _eatIn))
+        .toList();
+    _pricing.quote(items);
+    return items;
+  }
+
+  // 同じバリエーショングループは1行にまとめる
+  List<ScannedItem> _groupVariants(Iterable<ScannedItem> items) {
+    final shown = <String>{};
+    return items.where((i) {
+      final group = i.product.variantGroup;
+      return group == null || shown.add(group);
+    }).toList();
+  }
+
+  void _openCategory(ProductCategory? category, {int? depth}) {
+    setState(() {
+      if (depth != null) {
+        _path.removeRange(depth, _path.length);
+      } else if (category != null) {
+        _path.add(category);
+      }
+    });
+    _reload();
+  }
+
+  Future<void> _setTiles(bool tiles) async {
+    setState(() => _tiles = tiles);
+    try {
+      await _storage.write(key: _tilesKey, value: '$tiles');
+    } catch (_) {}
+  }
+
+  // ─── カートの操作 ───────────────────────────────────────────
 
   // バーコードを読み取ったら、その商品を1つ足す（検索欄に入力しているときを除く）
   late final _scanner = ScannerBuffer(_onScan);
 
   Future<void> _onScan(String code) async {
-    final product = _allProductItems
-        .where((i) => i.product.code == code && !_isExtraRow(i))
-        .firstOrNull;
-    if (product != null) return _addProduct(product, chooseVariant: false);
-    final bundle = _allBundleItems
-        .where((i) => i.bundleCode == code)
-        .firstOrNull;
+    final product = await _repo.findProductByCode(code);
+    if (!mounted) return;
+    if (product != null) {
+      return _addProduct(
+        ScannedItem(product: product, quantity: 0, eatIn: _eatIn),
+        chooseVariant: false,
+      );
+    }
+    // 量り売りの値付けラベルは、ラベルの価格で1点ずつ別の行に加える
+    final labelItem = await InstoreBarcode.lookup(code, _repo, eatIn: _eatIn);
+    if (!mounted) return;
+    if (labelItem != null) return _insertRow(labelItem);
+    final bundle = _bundleItems.where((i) => i.bundleCode == code).firstOrNull;
     if (bundle != null) {
       setState(() => bundle.quantity++);
       return;
@@ -160,64 +288,85 @@ class _SaleListViewState extends State<SaleListView>
     showMessage(context, '商品が見つかりません（$code）', MessageType.error);
   }
 
-  Future<void> _incrementProduct(int indexInFiltered) =>
-      _addProduct(_filteredProductItems[indexInFiltered]);
+  // 設定で割り当てたキーの操作
+  void _runKeyAction(String action) {
+    final code = KeyAction.productCode(action);
+    if (code != null) {
+      _onScan(code);
+      return;
+    }
+    switch (action) {
+      case KeyAction.subtotal when _totalItems > 0:
+        _isClient ? _transferToHost() : _subtotal();
+      case KeyAction.clear when _totalItems > 0:
+        _allClear();
+      case KeyAction.back:
+        _leave();
+    }
+  }
+
+  // 値段を変えていない、ふつうの行
+  ScannedItem? _regularRow(Product product) => _cart
+      .where((i) => i.product.id == product.id && !_isExtraRow(i))
+      .firstOrNull;
+
+  int _quantityOf(Product product) => _regularRow(product)?.quantity ?? 0;
 
   Future<void> _addProduct(
     ScannedItem selected, {
     bool chooseVariant = true,
   }) async {
-    var item = selected;
+    var product = selected.product;
     // バリエーション（色・サイズなど）のある商品は、選んでから登録する
-    if (chooseVariant &&
-        !_isExtraRow(item) &&
-        item.product.variantGroup != null) {
-      final chosen = await _chooseVariant(item.product);
+    if (chooseVariant && product.variantGroup != null) {
+      final chosen = await _chooseVariant(product);
       if (chosen == null || !mounted) return;
-      item = chosen;
+      product = chosen;
     }
     // 量り売り・オプションのある商品は、入力内容ごとに別の行として加える
-    if (item.weightGrams == null && item.product.soldByWeight) {
+    if (product.soldByWeight) {
       final grams = await showDialog<int>(
         context: context,
-        builder: (_) => WeightInputDialog(product: item.product),
+        builder: (_) => WeightInputDialog(product: product),
       );
       if (grams == null) return;
       return _insertRow(
-        ScannedItem(product: item.product, weightGrams: grams, eatIn: _eatIn),
+        ScannedItem(product: product, weightGrams: grams, eatIn: _eatIn),
       );
     }
-    if (item.options.isEmpty && item.product.optionGroups.isNotEmpty) {
-      final options = await showOptionSelectDialog(context, item.product);
+    if (product.optionGroups.isNotEmpty) {
+      final options = await showOptionSelectDialog(context, product);
       if (options == null) return;
       if (options.isNotEmpty) {
         return _insertRow(
-          ScannedItem(product: item.product, options: options, eatIn: _eatIn),
+          ScannedItem(product: product, options: options, eatIn: _eatIn),
         );
       }
     }
-    // 量り売りは、量るたびに別の行として登録する
-    if (!mounted || item.weightGrams != null) return;
-    item.quantity++;
-    _applyFilter();
+    if (!mounted) return;
+    setState(() {
+      final row = _regularRow(product);
+      if (row != null) {
+        row.quantity++;
+      } else {
+        _cart.insert(0, ScannedItem(product: product, eatIn: _eatIn));
+      }
+    });
   }
 
-  Future<ScannedItem?> _chooseVariant(Product product) {
-    final variants = _allProductItems
-        .where(
-          (i) =>
-              !_isExtraRow(i) && i.product.variantGroup == product.variantGroup,
-        )
-        .toList();
-    if (variants.length == 1) return Future.value(variants.first);
-    return showDialog<ScannedItem>(
+  Future<Product?> _chooseVariant(Product product) async {
+    final variants = await _repo.findByVariantGroup(product.variantGroup!);
+    if (!mounted) return null;
+    if (variants.length <= 1) return variants.firstOrNull ?? product;
+    final items = _displayItems(variants);
+    return showDialog<Product>(
       context: context,
       builder: (ctx) => SimpleDialog(
         title: Text(product.variantGroup!),
         children: [
-          for (final v in variants)
+          for (final v in items)
             SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, v),
+              onPressed: () => Navigator.pop(ctx, v.product),
               child: Text(
                 '${v.product.variantName ?? v.product.name}　${yen(v.price)}',
               ),
@@ -227,62 +376,32 @@ class _SaleListViewState extends State<SaleListView>
     );
   }
 
-  // 同じバリエーショングループは1行にまとめる（数量のある行はすべて表示する）
-  List<ScannedItem> _groupVariants(Iterable<ScannedItem> items) {
-    final shown = <String>{};
-    return items.where((i) {
-      final group = i.product.variantGroup;
-      if (group == null || i.quantity > 0 || _isExtraRow(i)) return true;
-      return shown.add(group);
-    }).toList();
-  }
-
   void _insertRow(ScannedItem item) {
     if (!mounted) return;
-    _allProductItems.insert(0, item);
-    _applyFilter();
+    setState(() => _cart.insert(0, item));
   }
 
-  // 追加で作った行（価格変更・量り売り・オプション）か
+  // 追加で作った行（価格変更・量り売り・オプション・値付けラベル）か
   bool _isExtraRow(ScannedItem item) =>
       item.overridePrice != null ||
       item.weightGrams != null ||
-      item.options.isNotEmpty;
+      item.options.isNotEmpty ||
+      item.labelBarcode != null;
 
   void _clearCart() {
     setState(() {
-      _allProductItems.removeWhere(_isExtraRow);
-      for (final item in [..._allProductItems, ..._allBundleItems]) {
+      _cart.clear();
+      for (final item in _bundleItems) {
         item.quantity = 0;
       }
     });
-    _applyFilter();
   }
 
-  void _decrementProduct(int indexInFiltered) {
-    final item = _filteredProductItems[indexInFiltered];
-    if (item.quantity <= 0) return;
-    item.quantity--;
-    // カスタム価格アイテムは0になったらリストから削除する
-    if (item.quantity == 0 && _isExtraRow(item)) {
-      _allProductItems.remove(item);
-      _applyFilter();
-    } else {
-      setState(() {});
-    }
-  }
-
-  void _incrementBundle(int indexInFiltered) {
+  void _decrement(ScannedItem? row) {
+    if (row == null || row.quantity <= 0) return;
     setState(() {
-      _filteredBundleItems[indexInFiltered].quantity++;
-    });
-  }
-
-  void _decrementBundle(int indexInFiltered) {
-    setState(() {
-      if (_filteredBundleItems[indexInFiltered].quantity > 0) {
-        _filteredBundleItems[indexInFiltered].quantity--;
-      }
+      row.quantity--;
+      if (row.quantity == 0) _cart.remove(row);
     });
   }
 
@@ -296,41 +415,40 @@ class _SaleListViewState extends State<SaleListView>
       ),
     );
 
-    if (result == null) return;
+    if (result == null || !mounted) return;
     final newPrice = result.price;
-    final reason = result.reason;
 
     if (newPrice == product.basePrice(_eatIn)) {
       // 元の価格と同じなら通常の行のカウンタを上げる
-      final regularIdx = _allProductItems.indexWhere(
-        (i) => i.product.id == product.id && i.overridePrice == null,
+      await _addProduct(
+        ScannedItem(product: product, quantity: 0, eatIn: _eatIn),
+        chooseVariant: false,
       );
-      if (regularIdx != -1) {
-        setState(() => _allProductItems[regularIdx].quantity++);
-      }
       return;
     }
 
-    // 同じ商品・同じ価格のカスタムアイテムが既にあればそのカウンタを上げる
-    final existingIdx = _allProductItems.indexWhere(
-      (i) => i.product.id == product.id && i.overridePrice == newPrice,
-    );
-    if (existingIdx != -1) {
-      setState(() => _allProductItems[existingIdx].quantity++);
-    } else {
-      // 新規カスタムアイテムを先頭に挿入し、フィルタ済みリストを再構築
-      _allProductItems.insert(
-        0,
-        ScannedItem(
-          product: product,
-          overridePrice: newPrice,
-          discountReason: reason,
-          eatIn: _eatIn,
-          quantity: 1,
-        ),
-      );
-      _applyFilter();
-    }
+    setState(() {
+      // 同じ商品・同じ価格のカスタムアイテムが既にあればそのカウンタを上げる
+      final existing = _cart
+          .where(
+            (i) => i.product.id == product.id && i.overridePrice == newPrice,
+          )
+          .firstOrNull;
+      if (existing != null) {
+        existing.quantity++;
+      } else {
+        _cart.insert(
+          0,
+          ScannedItem(
+            product: product,
+            overridePrice: newPrice,
+            discountReason: result.reason,
+            eatIn: _eatIn,
+            quantity: 1,
+          ),
+        );
+      }
+    });
   }
 
   // 選んだ商品をすべて取り消す（担当者はそのまま続けて会計できる）
@@ -374,7 +492,7 @@ class _SaleListViewState extends State<SaleListView>
 
   // 選択中の商品・セットから明細を組み立て、決済画面へ遷移する
   Future<void> _subtotal() async {
-    final cart = _cart;
+    final cart = _cartItems;
     if (cart.isEmpty) return;
 
     if (!mounted) return;
@@ -392,12 +510,15 @@ class _SaleListViewState extends State<SaleListView>
 
     if (result == true) _clearCart();
     // 商品マスタが更新されたら、新しい価格で選び直してもらう
-    if (result == 'master_updated') await _loadData();
+    if (result == 'master_updated') {
+      _clearCart();
+      await _loadData();
+    }
   }
 
   // ─── クライアントモード：ホストへ転送 ────────────────────────
   Future<void> _transferToHost() async {
-    final items = _cart;
+    final items = _cartItems;
 
     if (items.isEmpty) {
       showMessage(context, '転送する商品がありません', MessageType.error);
@@ -450,22 +571,26 @@ class _SaleListViewState extends State<SaleListView>
     }
   }
 
+  // ─── 表示 ───────────────────────────────────────────────────
+
   // 商品の行（値段・税率・数量）
   Widget _buildRow({
     required ScannedItem item,
+    required int quantity,
     Widget? leading,
     required String detail,
     required VoidCallback onMinus,
     required VoidCallback onPlus,
     VoidCallback? onChangePrice,
+    bool canAdd = true,
   }) {
     final changed = item.overridePrice != null;
-    final selected = item.quantity > 0;
+    final selected = quantity > 0;
     return Card(
       color: selected ? AppColors.primarySoft : null,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: item.weightGrams != null ? null : onPlus,
+        onTap: canAdd ? onPlus : null,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
           child: Row(
@@ -476,9 +601,7 @@ class _SaleListViewState extends State<SaleListView>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      item.options.isEmpty
-                          ? item.product.name
-                          : '${item.product.name}（${item.options.map((o) => o.name).join('・')}）',
+                      _rowName(item),
                       style: const TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.bold,
@@ -524,14 +647,14 @@ class _SaleListViewState extends State<SaleListView>
                   onPressed: onChangePrice,
                 ),
               QuantityStepper(
-                quantity: item.quantity,
+                quantity: quantity,
                 onMinus: selected ? onMinus : null,
-                onPlus: item.weightGrams != null ? null : onPlus,
+                onPlus: canAdd ? onPlus : null,
               ),
               SizedBox(
                 width: 92,
                 child: Text(
-                  selected ? yen(item.subtotal) : '',
+                  selected ? yen(item.price * quantity) : '',
                   textAlign: TextAlign.right,
                   style: const TextStyle(
                     fontSize: 18,
@@ -546,56 +669,252 @@ class _SaleListViewState extends State<SaleListView>
     );
   }
 
-  Widget _buildProductTab() {
-    if (_filteredProductItems.isEmpty) return _noResult('商品');
-    return ListView.separated(
-      padding: const EdgeInsets.all(12),
-      itemCount: _filteredProductItems.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (context, index) {
-        final item = _filteredProductItems[index];
-        return _buildRow(
-          item: item,
-          leading: item.product.imageVersion == null
-              ? null
-              : ProductImage(product: item.product),
-          detail: '税${item.product.taxRate}%　${item.product.code}',
-          onChangePrice: item.overridePrice != null
-              ? null
-              : () => _addCustomPriceItem(item.product),
-          onMinus: () => _decrementProduct(index),
-          onPlus: () => _incrementProduct(index),
-        );
-      },
+  String _rowName(ScannedItem item) {
+    final name = item.product.variantGroup != null && item.quantity == 0
+        ? item.product.variantGroup!
+        : item.product.name;
+    if (item.options.isNotEmpty) {
+      return '$name（${item.options.map((o) => o.name).join('・')}）';
+    }
+    if (item.weightGrams != null) return '$name（${item.weightGrams}g）';
+    if (item.labelBarcode != null) return '$name（値付けラベル）';
+    return name;
+  }
+
+  // 大きいボタン（タイル）。長押しで値段を変えて登録する
+  Widget _buildTile(ScannedItem item) {
+    final quantity = _quantityOf(item.product);
+    final selected = quantity > 0;
+    return Card(
+      color: selected ? AppColors.primarySoft : null,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _addProduct(item),
+        onLongPress: item.product.variantGroup != null
+            ? null
+            : () => _addCustomPriceItem(item.product),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  _rowName(item),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      yen(item.price),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  if (selected)
+                    InkWell(
+                      onTap: () => _decrement(_regularRow(item.product)),
+                      child: StatusBadge(
+                        '$quantity 点　−',
+                        type: MessageType.info,
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
+  // カテゴリの階層（上の段に戻るボタンと、下のカテゴリの大きいボタン）
+  Widget _buildCategoryBar() {
+    final children = _childCategories;
+    if (_categories.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextButton.icon(
+                onPressed: _path.isEmpty
+                    ? null
+                    : () => _openCategory(null, depth: 0),
+                icon: const Icon(Icons.apps),
+                label: const Text('すべて'),
+              ),
+              for (var i = 0; i < _path.length; i++) ...[
+                const Icon(Icons.chevron_right, color: AppColors.muted),
+                TextButton(
+                  onPressed: i == _path.length - 1
+                      ? null
+                      : () => _openCategory(null, depth: i + 1),
+                  child: Text(_path[i].name),
+                ),
+              ],
+            ],
+          ),
+          if (children.isNotEmpty)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final c in children)
+                  SizedBox(
+                    height: 56,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openCategory(c),
+                      icon: const Icon(Icons.folder_outlined),
+                      label: Text(c.name, style: const TextStyle(fontSize: 17)),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProductTab() {
+    final extras = _cart.where(_isExtraRow).toList();
+    final empty = extras.isEmpty && _pageItems.isEmpty;
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(child: _buildCategoryBar()),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          sliver: SliverList.separated(
+            itemCount: extras.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final item = extras[index];
+              return _buildRow(
+                item: item,
+                quantity: item.quantity,
+                detail: '税${item.product.taxRate}%　${item.product.code}',
+                canAdd: item.weightGrams == null && item.labelBarcode == null,
+                onMinus: () => _decrement(item),
+                onPlus: () => setState(() => item.quantity++),
+              );
+            },
+          ),
+        ),
+        if (empty)
+          SliverFillRemaining(hasScrollBody: false, child: _noResult('商品'))
+        else if (_tiles)
+          SliverPadding(
+            padding: const EdgeInsets.all(12),
+            sliver: SliverGrid.builder(
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 180,
+                mainAxisExtent: 110,
+                crossAxisSpacing: 8,
+                mainAxisSpacing: 8,
+              ),
+              itemCount: _pageItems.length,
+              itemBuilder: (context, index) {
+                _maybeLoadMore(index);
+                return _buildTile(_pageItems[index]);
+              },
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.all(12),
+            sliver: SliverList.separated(
+              itemCount: _pageItems.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (context, index) {
+                _maybeLoadMore(index);
+                final item = _pageItems[index];
+                final row = _regularRow(item.product);
+                final grouped = item.product.variantGroup != null;
+                return _buildRow(
+                  item: item,
+                  quantity: grouped ? 0 : (row?.quantity ?? 0),
+                  leading: item.product.imageVersion == null
+                      ? null
+                      : ProductImage(product: item.product),
+                  detail: grouped
+                      ? '色・サイズを選ぶ'
+                      : '税${item.product.taxRate}%　${item.product.code}',
+                  onChangePrice: grouped
+                      ? null
+                      : () => _addCustomPriceItem(item.product),
+                  onMinus: () => _decrement(row),
+                  onPlus: () => _addProduct(item),
+                );
+              },
+            ),
+          ),
+        if (_hasMore)
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // 終わりに近づいたら、続きを読む
+  void _maybeLoadMore(int index) {
+    if (_hasMore && !_loadingMore && index >= _pageItems.length - 20) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadMore());
+    }
+  }
+
   Widget _buildBundleTab() {
-    if (_filteredBundleItems.isEmpty) return _noResult('セット商品');
+    final bundles = _filteredBundles;
+    if (bundles.isEmpty) return _noResult('セット商品');
     return ListView.separated(
       padding: const EdgeInsets.all(12),
-      itemCount: _filteredBundleItems.length,
+      itemCount: bundles.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
-        final item = _filteredBundleItems[index];
+        final item = bundles[index];
         return _buildRow(
           item: item,
+          quantity: item.quantity,
           leading: const StatusBadge('セット', type: MessageType.warning),
           detail: '${item.components.length}点セット　${item.product.code}',
-          onMinus: () => _decrementBundle(index),
-          onPlus: () => _incrementBundle(index),
+          onMinus: () => setState(() {
+            if (item.quantity > 0) item.quantity--;
+          }),
+          onPlus: () => setState(() => item.quantity++),
         );
       },
     );
   }
 
   Widget _noResult(String kind) {
-    final searching = _searchController.text.trim().isNotEmpty;
+    final searching = _query.isNotEmpty;
+    final inCategory = _path.isNotEmpty && kind == '商品';
     return EmptyState(
       icon: searching ? Icons.search_off : Icons.inventory_2_outlined,
-      title: searching ? '見つかりませんでした' : '$kindが登録されていません',
+      title: searching
+          ? '見つかりませんでした'
+          : inCategory
+          ? 'このカテゴリの商品はありません'
+          : '$kindが登録されていません',
       message: searching
           ? '別の言葉で探してみてください'
+          : inCategory
+          ? '上のカテゴリを選んでください'
           : '管理画面で登録してから、「設定」の「商品データを更新」を押してください',
       action: searching
           ? OutlinedButton(
@@ -615,13 +934,23 @@ class _SaleListViewState extends State<SaleListView>
       },
       child: Focus(
         autofocus: true,
-        onKeyEvent: (_, event) => _scanner.handle(event),
+        onKeyEvent: (_, event) {
+          final action = KeyBindings.instance.actionFor(event);
+          if (action == null) return _scanner.handle(event);
+          _runKeyAction(action);
+          return KeyEventResult.handled;
+        },
         child: Scaffold(
           appBar: AppHeader(
             'お会計（一覧から選ぶ）',
             subtitle: '担当: ${widget.operatorName}',
             onBack: _leave,
             actions: [
+              IconButton.outlined(
+                tooltip: _tiles ? '一覧で表示する' : '大きいボタンで表示する',
+                onPressed: () => _setTiles(!_tiles),
+                icon: Icon(_tiles ? Icons.view_list : Icons.grid_view),
+              ),
               IconButton.outlined(
                 tooltip: '担当者を変える',
                 onPressed: _changeOperator,
@@ -649,8 +978,7 @@ class _SaleListViewState extends State<SaleListView>
                                       hintText: '商品名・商品コードで探す',
                                       prefixIcon: const Icon(Icons.search),
                                       contentPadding: EdgeInsets.zero,
-                                      suffixIcon:
-                                          _searchController.text.isNotEmpty
+                                      suffixIcon: _query.isNotEmpty
                                           ? IconButton(
                                               tooltip: '入力を消す',
                                               icon: const Icon(Icons.clear),
@@ -663,13 +991,9 @@ class _SaleListViewState extends State<SaleListView>
                                   TabBar(
                                     controller: _tabController,
                                     tabs: [
+                                      const Tab(text: '商品'),
                                       Tab(
-                                        text:
-                                            '商品（${_filteredProductItems.length}）',
-                                      ),
-                                      Tab(
-                                        text:
-                                            'セット（${_filteredBundleItems.length}）',
+                                        text: 'セット（${_filteredBundles.length}）',
                                       ),
                                     ],
                                   ),

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_04_000009) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -173,6 +173,23 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
     t.check_constraint "amount > 0", name: "cash_movements_amount_positive"
   end
 
+  create_table "coupon_rules", force: :cascade do |t|
+    t.boolean "active", default: true, null: false
+    t.datetime "created_at", null: false
+    t.integer "discount_type", default: 0, null: false
+    t.integer "discount_value", null: false
+    t.date "ends_on"
+    t.integer "issued_count", default: 0, null: false
+    t.integer "min_total", default: 0, null: false
+    t.string "name", null: false
+    t.date "starts_on"
+    t.integer "trigger_min_total", default: 0, null: false
+    t.datetime "updated_at", null: false
+    t.bigint "user_id", null: false
+    t.integer "valid_days", default: 30, null: false
+    t.index ["user_id"], name: "index_coupon_rules_on_user_id"
+  end
+
   create_table "coupons", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.string "code", null: false
@@ -187,6 +204,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
     t.boolean "active", default: true, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "coupon_rule_id"
+    t.bigint "issued_sale_id"
+    t.index ["coupon_rule_id"], name: "index_coupons_on_coupon_rule_id"
+    t.index ["issued_sale_id"], name: "index_coupons_on_issued_sale_id"
     t.index ["user_id", "code"], name: "index_coupons_on_user_id_and_code", unique: true
     t.index ["user_id"], name: "index_coupons_on_user_id"
   end
@@ -221,6 +242,25 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
     t.index ["user_id", "phone"], name: "index_customers_on_user_id_and_phone"
     t.index ["user_id"], name: "index_customers_on_user_id"
     t.check_constraint "points >= 0", name: "customers_points_non_negative"
+  end
+
+  create_table "device_profiles", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.integer "customer_display", default: 0, null: false
+    t.string "eap_anonymous_identity"
+    t.string "eap_domain"
+    t.string "eap_identity"
+    t.string "eap_method", default: "peap", null: false
+    t.string "name", null: false
+    t.text "secrets_ciphertext"
+    t.datetime "updated_at", null: false
+    t.bigint "user_id", null: false
+    t.boolean "vpn_enabled", default: false, null: false
+    t.boolean "wifi_hidden", default: false, null: false
+    t.integer "wifi_security", default: 0, null: false
+    t.string "wifi_ssid"
+    t.boolean "wired_8021x", default: false, null: false
+    t.index ["user_id"], name: "index_device_profiles_on_user_id"
   end
 
   create_table "employee_permissions", force: :cascade do |t|
@@ -414,6 +454,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
     t.string "app_version"
     t.string "platform"
     t.string "last_ip"
+    t.bigint "device_profile_id"
+    t.string "device_profile_version"
+    t.datetime "device_profile_applied_at"
+    t.string "device_profile_error"
+    t.index ["device_profile_id"], name: "index_pos_tokens_on_device_profile_id"
     t.index ["provisioning_id"], name: "index_pos_tokens_on_provisioning_id"
     t.index ["store_id"], name: "index_pos_tokens_on_store_id"
     t.index ["token_digest"], name: "index_pos_tokens_on_token_digest", unique: true
@@ -425,6 +470,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
     t.bigint "product_id", null: false
     t.bigint "store_id", null: false
     t.datetime "updated_at", null: false
+    t.date "ends_on"
+    t.index ["ends_on"], name: "index_prices_on_ends_on", where: "(ends_on IS NOT NULL)"
     t.index ["product_id"], name: "index_prices_on_product_id"
     t.index ["store_id", "product_id"], name: "index_prices_on_store_id_and_product_id", unique: true
     t.index ["store_id"], name: "index_prices_on_store_id"
@@ -459,6 +506,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
     t.string "name", null: false
     t.datetime "updated_at", null: false
     t.bigint "user_id", null: false
+    t.bigint "parent_id"
+    t.index ["parent_id"], name: "index_product_categories_on_parent_id"
     t.index ["user_id", "name"], name: "index_product_categories_on_user_id_and_name", unique: true
     t.index ["user_id"], name: "index_product_categories_on_user_id"
   end
@@ -513,9 +562,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
     t.string "variant_name"
     t.boolean "track_stock", default: true, null: false
     t.bigint "supplier_id"
+    t.decimal "point_rate", precision: 5, scale: 2
     t.index ["product_category_id"], name: "index_products_on_product_category_id"
     t.index ["supplier_id"], name: "index_products_on_supplier_id"
     t.index ["user_id", "code"], name: "index_products_on_user_id_and_code", unique: true
+    t.index ["user_id", "updated_at", "id"], name: "index_products_on_user_id_and_updated_at_and_id"
     t.index ["user_id", "variant_group"], name: "index_products_on_user_id_and_variant_group", where: "(variant_group IS NOT NULL)"
     t.index ["user_id"], name: "index_products_on_user_id"
   end
@@ -670,6 +721,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
     t.index ["store_id", "business_date"], name: "index_refunds_on_store_id_and_business_date"
     t.index ["store_id", "created_at"], name: "index_refunds_on_store_id_and_created_at"
     t.index ["store_id"], name: "index_refunds_on_store_id"
+    t.index ["user_id", "business_date"], name: "index_refunds_on_user_id_and_business_date"
     t.index ["user_id"], name: "index_refunds_on_user_id"
   end
 
@@ -831,6 +883,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
     t.index ["register_session_id"], name: "index_sales_on_register_session_id"
     t.index ["store_id", "business_date"], name: "index_sales_on_store_id_and_business_date"
     t.index ["store_id"], name: "index_sales_on_store_id"
+    t.index ["user_id", "business_date"], name: "index_sales_on_user_id_and_business_date"
     t.index ["user_id", "reviewed_at"], name: "index_sales_needing_review", where: "(review_reasons <> '[]'::jsonb)"
     t.index ["user_id"], name: "index_sales_on_user_id"
     t.index ["voided_by_employee_id"], name: "index_sales_on_voided_by_employee_id"
@@ -926,6 +979,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
     t.bigint "user_id", null: false
     t.boolean "self_order_enabled", default: false, null: false
     t.string "kitchen_display_token"
+    t.bigint "device_profile_id"
+    t.index ["device_profile_id"], name: "index_stores_on_device_profile_id"
     t.index ["kitchen_display_token"], name: "index_stores_on_kitchen_display_token", unique: true
     t.index ["user_id"], name: "index_stores_on_user_id"
   end
@@ -976,6 +1031,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
     t.string "table_number"
     t.integer "total_amount", default: 0, null: false
     t.datetime "updated_at", null: false
+    t.datetime "claimed_at"
+    t.bigint "claimed_by_pos_token_id"
+    t.index ["claimed_by_pos_token_id"], name: "index_transfer_orders_on_claimed_by_pos_token_id"
     t.index ["store_id"], name: "index_transfer_orders_on_store_id"
   end
 
@@ -1031,7 +1089,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
     t.integer "role", default: 0, null: false
     t.integer "point_yen_per_point", default: 0, null: false
     t.string "receipt_footer"
-    t.boolean "digital_receipt_enabled", default: true, null: false
+    t.boolean "digital_receipt_enabled", default: false, null: false
+    t.boolean "receipt_logo_enabled", default: false, null: false
+    t.boolean "instore_barcode_enabled", default: false, null: false
+    t.string "instore_barcode_prefixes", default: "02,20-29", null: false
+    t.integer "instore_barcode_item_digits", default: 5, null: false
+    t.boolean "instore_price_tax_included", default: true, null: false
+    t.integer "point_basis", default: 0, null: false
     t.index ["confirmation_token"], name: "index_users_on_confirmation_token", unique: true
     t.index ["email"], name: "index_users_on_email", unique: true
     t.index ["login_name"], name: "index_users_on_login_name", unique: true
@@ -1069,9 +1133,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
   add_foreign_key "cash_movements", "pos_tokens"
   add_foreign_key "cash_movements", "register_sessions"
   add_foreign_key "cash_movements", "stores"
+  add_foreign_key "coupon_rules", "users", on_delete: :cascade
+  add_foreign_key "coupons", "coupon_rules", on_delete: :nullify
+  add_foreign_key "coupons", "sales", column: "issued_sale_id", on_delete: :nullify
   add_foreign_key "coupons", "users", on_delete: :cascade
   add_foreign_key "customer_displays", "pos_tokens", on_delete: :cascade
   add_foreign_key "customers", "users", on_delete: :cascade
+  add_foreign_key "device_profiles", "users", on_delete: :cascade
   add_foreign_key "employee_permissions", "employees"
   add_foreign_key "employees", "users"
   add_foreign_key "emspfmc_integrations", "users", on_delete: :cascade
@@ -1091,6 +1159,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
   add_foreign_key "point_transactions", "customers"
   add_foreign_key "point_transactions", "refunds"
   add_foreign_key "point_transactions", "sales"
+  add_foreign_key "pos_tokens", "device_profiles", on_delete: :nullify
   add_foreign_key "pos_tokens", "provisionings"
   add_foreign_key "pos_tokens", "stores"
   add_foreign_key "prices", "products"
@@ -1098,6 +1167,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
   add_foreign_key "product_bundle_items", "product_bundles"
   add_foreign_key "product_bundle_items", "products"
   add_foreign_key "product_bundles", "users"
+  add_foreign_key "product_categories", "product_categories", column: "parent_id", on_delete: :nullify
   add_foreign_key "product_categories", "users"
   add_foreign_key "product_imports", "users", on_delete: :cascade
   add_foreign_key "product_price_histories", "products", on_delete: :cascade
@@ -1166,10 +1236,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_29_000001) do
   add_foreign_key "stocktakes", "users", on_delete: :cascade
   add_foreign_key "store_stocks", "products"
   add_foreign_key "store_stocks", "stores"
+  add_foreign_key "stores", "device_profiles", on_delete: :nullify
   add_foreign_key "stores", "users"
   add_foreign_key "suppliers", "users", on_delete: :cascade
   add_foreign_key "table_codes", "stores", on_delete: :cascade
   add_foreign_key "table_orders", "stores"
+  add_foreign_key "transfer_orders", "pos_tokens", column: "claimed_by_pos_token_id", on_delete: :nullify
   add_foreign_key "transfer_orders", "stores"
   add_foreign_key "user_passkeys", "users"
   add_foreign_key "users", "users", column: "owner_id"

@@ -2,10 +2,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onlipos/receipt/receipt_layout.dart';
+import 'package:onlipos/receipt/receipt_logo.dart';
 import 'package:onlipos/receipt/receipt_printer.dart';
 
 class FakePrinter {
@@ -166,5 +168,26 @@ void main() {
       ]),
       isTrue,
     );
+  });
+
+  test('ロゴは白黒のラスター画像にして、初期化のすぐ後に印字する', () async {
+    // 10×2 の画像: 1行目は左半分が黒・右半分が透明、2行目は白
+    final rgba = Uint8List(10 * 2 * 4);
+    for (var x = 0; x < 10; x++) {
+      final i = x * 4;
+      if (x < 5) rgba.setAll(i, [0, 0, 0, 255]);
+      rgba.setAll((10 + x) * 4, [255, 255, 255, 255]);
+    }
+    final logo = ReceiptLogo.rasterFromRgba(rgba, 10, 2);
+    // 1行 2バイト（10ドット）× 2行
+    expect(logo.sublist(3, 11), [0x1D, 0x76, 0x30, 0x00, 2, 0, 2, 0]);
+    expect(logo.sublist(11, 15), [0xF8, 0x00, 0x00, 0x00]);
+
+    ReceiptPrinter.encoderOverride = (text) async => utf8.encode(text);
+    final bytes = await ReceiptPrinter.encode([
+      const ReceiptLine('SHOP'),
+    ], logo: logo);
+    expect(bytes.sublist(11, 11 + logo.length), logo);
+    expect(contains(bytes, utf8.encode('SHOP')), isTrue);
   });
 }

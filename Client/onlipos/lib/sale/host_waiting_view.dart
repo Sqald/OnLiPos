@@ -126,6 +126,7 @@ class _HostWaitingViewState extends State<HostWaitingView> {
             operatorId: widget.operatorId,
             storeMode: 'standard',
             initialItems: claimed.items,
+            transferId: claimed.id,
           ),
         ),
       );

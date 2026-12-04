@@ -4,7 +4,8 @@ class Dashboard::ProductCategoriesController < Dashboard::BaseController
 
   # 表示順・名前順のカテゴリ一覧
   def index
-    @categories = current_account.product_categories.order(:display_order, :name)
+    @categories = current_account.product_categories.includes(:parent).order(:display_order, :name)
+                                 .sort_by { |c| c.path_names }
   end
 
   # 新規登録フォーム
@@ -49,6 +50,9 @@ class Dashboard::ProductCategoriesController < Dashboard::BaseController
 
   # カテゴリフォームのStrong Parameters
   def category_params
-    params.require(:product_category).permit(:name, :display_order)
+    params.require(:product_category).permit(:name, :display_order, :parent_id).tap do |p|
+      # 他の契約のカテゴリを親にできないようにする（モデルでも確かめる）
+      p[:parent_id] = current_account.product_categories.find_by(id: p[:parent_id])&.id if p.key?(:parent_id)
+    end
   end
 end

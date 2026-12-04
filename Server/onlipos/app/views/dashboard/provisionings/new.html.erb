@@ -7,7 +7,7 @@
       <legend>基本</legend>
       <div class="field"><label for="provisioning_name">設定の名前<%= required_mark %></label><%= f.text_field :name, placeholder: "例: 本店タブレット用" %></div>
       <div class="field"><label for="provisioning_store_id">店舗<%= required_mark %></label><%= f.collection_select :store_id, @stores, :id, :name, { prompt: "選んでください" } %></div>
-      <div class="field"><%= f.label :store_mode, "お店の種類" %><%= f.select :store_mode, [ [ "標準", "standard" ], [ "飲食店（卓番号を入力する）", "restaurant" ], [ "小売店（会計の保留・呼び出しを使う）", "retail" ] ], { selected: "standard" } %></div>
+      <div class="field"><%= f.label :store_mode, "お店の種類" %><%= f.select :store_mode, [ [ "標準（会計の保留・呼び出しも使える）", "standard" ], [ "飲食店（卓番号を入力する。厨房の画面を使う）", "restaurant" ], [ "小売店（今は標準と同じ）", "retail" ] ], { selected: "standard" } %></div>
       <div class="field"><%= f.label :pos_role, "端末の役割" %><%= f.select :pos_role, [ [ "標準（読み取りから会計まで1台で行う）", "standard" ], [ "ホスト機（ほかの端末から送られた会計も受ける）", "host" ], [ "クライアント機（商品を読み取り、ホスト機へ送る）", "client" ] ], { selected: "standard" } %></div>
     </fieldset>
     <fieldset class="form-section">

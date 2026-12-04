@@ -37,6 +37,8 @@ class Product < ApplicationRecord
   validates :min_age, numericality: { only_integer: true, in: 1..100 }, allow_nil: true
   validates :low_stock_threshold, numericality: { only_integer: true, greater_than_or_equal_to: 0 }, allow_nil: true
   validate :image_must_be_acceptable
+  # 商品ごとのポイント率（%）。空欄はアカウントの「何円で1ポイント」に従う
+  validates :point_rate, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 100 }, allow_nil: true
   validate { errors.add(:supplier, "が不正です") if supplier && supplier.user_id != user_id }
   validate :product_category_must_belong_to_same_user
 

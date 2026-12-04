@@ -43,6 +43,7 @@ form.button_to { display: inline-block; margin: 0; }
 .subtitle { margin-bottom: 1.25rem; }
 .subtitle h2 { font-size: 1.35rem; margin: 0; }
 .form-narrow { max-width: 44rem; }
+.logo-preview { display: block; max-height: 64px; max-width: 240px; padding: 0.5rem; border: 1px solid var(--line, #ddd); border-radius: 8px; background: #fff; }
 
 /* 表 */
 .table-scroll { overflow-x: auto; }

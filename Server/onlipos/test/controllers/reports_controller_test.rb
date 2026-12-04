@@ -97,4 +97,25 @@ class ReportsControllerTest < ActionDispatch::IntegrationTest
     assert_select "td", text: "男性"
     assert_select "td", text: "40代"
   end
+
+  test "集計できる期間は1年まで。長い期間や片方だけの指定は縮めて知らせる" do
+    get dashboard_reports_path, params: { from: "2020-01-01", to: Date.current.to_s }
+    assert_response :success
+    assert_select "input[name=from][value=?]", (Date.current - 365).to_s
+    assert_match "集計できる期間は366日までです", response.body
+
+    get dashboard_reports_path, params: { to: Date.current.to_s }
+    assert_select "input[name=from][value=?]", (Date.current - 365).to_s
+  end
+
+  test "時間のかかりすぎる集計は打ち切って案内する" do
+    controller = Dashboard::ReportsController
+    original = controller.instance_method(:index)
+    controller.define_method(:index) { raise ActiveRecord::QueryCanceled, "canceling statement due to statement timeout" }
+    get dashboard_reports_path
+    assert_redirected_to dashboard_reports_path
+    assert_match "時間がかかりすぎた", flash[:alert]
+  ensure
+    controller.define_method(:index, original)
+  end
 end

@@ -2,6 +2,7 @@
 /// ローカルSQLiteへ全件同期するサービス。
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
@@ -9,6 +10,8 @@ import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 import 'package:onlipos/api/pos_api_client.dart';
 import 'package:onlipos/product/catalog_service.dart';
+import 'package:onlipos/os/device_profile.dart';
+import 'package:onlipos/receipt/receipt_logo.dart';
 import 'package:onlipos/product/database_service.dart';
 import 'package:onlipos/product/product.dart';
 
@@ -143,9 +146,11 @@ class ProductSyncService {
       });
 
       CatalogService.instance.invalidate();
-      await CatalogService.saveSettings(
-        lastPage['settings'] as Map<String, dynamic>?,
-      );
+      final settings = lastPage['settings'] as Map<String, dynamic>?;
+      await CatalogService.saveSettings(settings);
+      await ReceiptLogo.refresh(settings);
+      // OnLiPosOS の端末は、端末の一括設定（Wi-Fi・VPN など）も確かめる
+      unawaited(DeviceProfileService.refresh());
       developer.log('Product sync completed. Total: $totalProcessed');
     } catch (e) {
       developer.log('Error during product sync: $e');

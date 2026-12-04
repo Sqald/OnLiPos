@@ -9,7 +9,7 @@ import 'package:sqflite/sqflite.dart';
 /// 同一DBファイルを別々にオープンすることによる "database is locked" を防ぐ。
 class DatabaseService {
   static const _dbName = 'pos_app.db';
-  static const _dbVersion = 9;
+  static const _dbVersion = 10;
 
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
@@ -47,6 +47,12 @@ class DatabaseService {
   static const _catalogMetaTable =
       'CREATE TABLE IF NOT EXISTS catalog_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)';
 
+  // 商品が多くても、コードの読み取りとカテゴリの一覧を速くする
+  static const _productIndexes = [
+    'CREATE INDEX IF NOT EXISTS idx_products_code ON products(code)',
+    'CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_id, name)',
+  ];
+
   // DB新規作成時に商品・セット商品・オフライン売上キューの各テーブルを作成する
   Future<void> _onCreate(Database db, int version) async {
     await db.execute('''
@@ -74,6 +80,9 @@ class DatabaseService {
       )
     ''');
     await db.execute(_catalogMetaTable);
+    for (final sql in _productIndexes) {
+      await db.execute(sql);
+    }
     await db.execute('''
       CREATE TABLE product_bundles (
         id INTEGER PRIMARY KEY,
@@ -187,6 +196,11 @@ class DatabaseService {
         await db.execute('ALTER TABLE products ADD COLUMN $column');
       }
       await db.execute(_catalogMetaTable);
+    }
+    if (oldVersion < 10) {
+      for (final sql in _productIndexes) {
+        await db.execute(sql);
+      }
     }
   }
 }

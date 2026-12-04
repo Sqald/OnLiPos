@@ -8,6 +8,8 @@ import 'package:onlipos/login/login_top_view.dart';
 import 'package:onlipos/operations/failed_sales_view.dart';
 import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/app_theme.dart';
+import 'package:onlipos/os/device_profile.dart';
+import 'package:onlipos/provisioning/provisioning_api.dart';
 import 'package:onlipos/ui/app_session.dart';
 import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/storage/secure_store.dart';
@@ -52,19 +54,30 @@ class MenuTopView extends StatefulWidget {
 
 class _MenuTopViewState extends State<MenuTopView> {
   String _posRole = 'standard';
+  String _storeMode = 'standard';
 
   @override
   void initState() {
     super.initState();
     _loadPosRole();
     AppSession.instance.refreshCounts();
+    // OnLiPosOS の端末は、端末の一括設定（Wi-Fi・VPN など）が変わっていれば反映する
+    DeviceProfileService.refresh();
+    // 管理画面で変えた端末の設定（プリンター・役割・お店の種類）を取り直す
+    ProvisioningApi.refresh().then((_) => _loadPosRole());
   }
 
   // この端末のPOS役割(ホスト/クライアント/standard)をSecureStorageから読み込む
   Future<void> _loadPosRole() async {
     const storage = SecureStore();
     final role = await storage.read(key: 'PosRole') ?? 'standard';
-    if (mounted) setState(() => _posRole = role);
+    final mode = await storage.read(key: 'StoreMode') ?? 'standard';
+    if (mounted) {
+      setState(() {
+        _posRole = role;
+        _storeMode = mode;
+      });
+    }
   }
 
   bool get _isHost => _posRole == 'host';
@@ -174,6 +187,35 @@ class _MenuTopViewState extends State<MenuTopView> {
     );
   }
 
+  bool get _training => AppSession.instance.training;
+
+  // 練習モードを始める・終える。練習中はお会計だけを使え、レジのお金や在庫などは触れない
+  Future<void> _toggleTraining() async {
+    if (_training) {
+      AppSession.instance.setTraining(false);
+      setState(() {});
+      return;
+    }
+    final ok = await confirm(
+      context,
+      title: '練習モードにしますか？',
+      message:
+          '練習モードの会計は売上に計上されず、在庫・ポイントも変わりません。'
+          'レシートには「練習」と印字されます。\n'
+          '練習中はお会計だけを使えます。終えるときはメニューの「練習モードを終える」を押してください。',
+      okLabel: '練習を始める',
+    );
+    if (!ok || !mounted) return;
+    AppSession.instance.setTraining(true);
+    setState(() {});
+  }
+
+  List<_MenuSection> get _trainingSections => [
+    _MenuSection('練習モード', const Color(0xFFE8590C), [
+      _MenuItem('練習モードを終える', Icons.school, _toggleTraining),
+    ]),
+  ];
+
   // よく使う会計を大きく、そのほかは目的ごとにまとめて並べる
   List<_MenuSection> get _sections => [
     _MenuSection('お客様への対応', AppColors.primary, [
@@ -211,11 +253,13 @@ class _MenuTopViewState extends State<MenuTopView> {
         Icons.event_outlined,
         () => _open(const ReservationView()),
       ),
-      _MenuItem(
-        '厨房',
-        Icons.soup_kitchen_outlined,
-        () => _open(const KitchenView()),
-      ),
+      // 厨房の画面は飲食店モードの端末だけに出す
+      if (_storeMode == 'restaurant')
+        _MenuItem(
+          '厨房',
+          Icons.soup_kitchen_outlined,
+          () => _open(const KitchenView()),
+        ),
     ]),
     _MenuSection('レジのお金', AppColors.success, [
       _MenuItem('レジ精算', Icons.lock_clock, _openCashClose, note: '閉店時'),
@@ -287,6 +331,12 @@ class _MenuTopViewState extends State<MenuTopView> {
         Icons.settings_outlined,
         () => _open(const SettingsView()),
       ),
+      _MenuItem(
+        '練習モード',
+        Icons.school_outlined,
+        _toggleTraining,
+        note: '売上に計上しない',
+      ),
     ]),
   ];
 
@@ -330,7 +380,7 @@ class _MenuTopViewState extends State<MenuTopView> {
                 const Color(0xFF2E4A7D),
                 () => _open(const OperatorInputView(isListView: true)),
               ),
-              if (_isHost)
+              if (_isHost && !_training)
                 (
                   '待ち受け',
                   'ほかの端末の会計を受ける',
@@ -347,7 +397,8 @@ class _MenuTopViewState extends State<MenuTopView> {
           );
           final sections = [
             const _FailedSalesNotice(),
-            for (final section in _sections) _MenuSectionView(section),
+            for (final section in _training ? _trainingSections : _sections)
+              _MenuSectionView(section),
           ];
           if (box.maxWidth < 840) {
             return ListView(

@@ -62,6 +62,7 @@ class ReceiptDocuments {
       'points_earned': null,
       'points_balance': null,
       'receipt_url': null,
+      'issued_coupon': null,
     };
   }
 
@@ -178,6 +179,7 @@ class ReceiptDocuments {
       'points_earned': null,
       'points_balance': null,
       'receipt_url': null,
+      'issued_coupon': null,
     };
   }
 }

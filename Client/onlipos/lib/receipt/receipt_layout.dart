@@ -112,6 +112,7 @@ class ReceiptLayout {
           '今回ポイント ${d['points_earned']} / 残高 ${d['points_balance']}',
           align: 1,
         ),
+      if (d['issued_coupon'] is Map) ..._coupon(d['issued_coupon'] as Map),
       const ReceiptLine('ご利用ありがとうございます', align: 1),
       if (_filled(d['receipt_url'])) ...[
         const ReceiptLine('電子レシート', align: 1),
@@ -123,6 +124,19 @@ class ReceiptLayout {
       ReceiptLine('${d['receipt_number']}', align: 1),
     ];
   }
+
+  // 自動発行したクーポン。コードは QR でも読める
+  static List<ReceiptLine> _coupon(Map c) => [
+    ReceiptLine.rule,
+    const ReceiptLine('次回使えるクーポン', align: 1, bold: true),
+    ReceiptLine('${c['name']}', align: 1),
+    ReceiptLine('${c['benefit']}', align: 1, size: 3, bold: true),
+    if (_filled(c['condition'])) ReceiptLine('${c['condition']}', align: 1),
+    ReceiptLine('有効期限 ${c['ends_on']} まで', align: 1),
+    ReceiptLine.qr('${c['code']}'),
+    ReceiptLine('${c['code']}', align: 1),
+    ReceiptLine.rule,
+  ];
 
   static List<ReceiptLine> _refund(ReceiptDocument d, bool reprint) {
     final original = _time(d['original_issued_at']);

@@ -13,6 +13,18 @@ class Price < ApplicationRecord
 
   validates :amount, presence: true, numericality: { greater_than_or_equal_to: 0 }
 
+  # 期限（ends_on）を過ぎた店舗価格を消して基本価格に戻す。消すと商品の更新日時が進み、端末へも届く
+  def self.expire_due!(account = nil, today: Date.current)
+    scope = where(ends_on: ...today)
+    scope = scope.where(store_id: account.stores.select(:id)) if account
+    count = 0
+    scope.find_each do |price|
+      price.destroy
+      count += 1
+    end
+    count
+  end
+
   private
 
   def record_history
