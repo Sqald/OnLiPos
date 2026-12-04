@@ -106,7 +106,7 @@ class Dashboard::ProductsController < Dashboard::BaseController
   def product_params
     params.require(:product).permit(:code, :name, :price, :description, :status, :tax_rate, :product_category_id, :sold_by_weight, :tax_type, :cost_price,
                                     :eat_in_tax_rate, :eat_in_price, :min_age, :low_stock_threshold, :variant_group, :variant_name,
-                                    :track_stock, :supplier_id, :image, option_group_ids: []).tap do |p|
+                                    :track_stock, :supplier_id, :image, :point_rate, option_group_ids: []).tap do |p|
       # 他の契約のオプションを紐付けられないようにする
       p[:option_group_ids] = current_account.option_groups.where(id: p[:option_group_ids]).ids if p.key?(:option_group_ids)
       # 無効な画像（未選択）で既存の画像を消さない

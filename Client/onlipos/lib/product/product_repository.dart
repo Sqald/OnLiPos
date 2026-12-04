@@ -50,6 +50,52 @@ class ProductRepository {
     return null;
   }
 
+  /// 一覧の画面で見せる商品を、[limit] 件ずつ読む（商品が多くても全件は読まない）。
+  /// [query] は商品名・商品コードの部分一致、[categoryIds] はそのカテゴリの商品だけ（null ならすべて）
+  Future<List<Product>> browse({
+    String query = '',
+    Set<int>? categoryIds,
+    int limit = 100,
+    int offset = 0,
+  }) async {
+    final db = await _db;
+    final where = [_active];
+    final args = <Object?>[];
+    if (categoryIds != null) {
+      if (categoryIds.isEmpty) return [];
+      where.add(
+        'category_id IN (${List.filled(categoryIds.length, '?').join(',')})',
+      );
+      args.addAll(categoryIds);
+    }
+    if (query.isNotEmpty) {
+      final like = '%${query.replaceAll(RegExp(r'[%_\\]'), '')}%';
+      where.add('(name LIKE ? OR code LIKE ?)');
+      args.addAll([like, like]);
+    }
+    final maps = await db.query(
+      'products',
+      where: where.join(' AND '),
+      whereArgs: args,
+      orderBy: 'name, id',
+      limit: limit,
+      offset: offset,
+    );
+    return _build(maps);
+  }
+
+  /// 同じバリエーショングループ（色・サイズ違い）の商品
+  Future<List<Product>> findByVariantGroup(String group) async {
+    final db = await _db;
+    final maps = await db.query(
+      'products',
+      where: 'variant_group = ? AND $_active',
+      whereArgs: [group],
+      orderBy: 'id',
+    );
+    return _build(maps);
+  }
+
   // 商品名の部分一致検索（最大50件）
   Future<List<Product>> searchByName(String query) async {
     if (query.isEmpty) return [];

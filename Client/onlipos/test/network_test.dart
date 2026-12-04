@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:onlipos/os/device_profile.dart';
 import 'package:onlipos/os/network.dart';
 import 'package:onlipos/os/network_view.dart';
 import 'package:onlipos/ui/app_theme.dart';
@@ -156,6 +157,105 @@ void main() {
       'delete',
       'onliposos-wifi-Shop-WiFi',
     ]);
+  });
+
+  test('802.1X の Wi-Fi は wpa-eap とユーザー名・パスワードで作る', () async {
+    await NetworkManagerClient.instance.connectWifi(
+      'Corp',
+      eap: const EapCredentials(
+        identity: 'pos1',
+        password: 'pw',
+        domain: 'radius.example.com',
+      ),
+    );
+    final add = fake.calls.firstWhere((c) => c.contains('add'));
+    expect(
+      add,
+      containsAllInOrder([
+        'wifi-sec.key-mgmt',
+        'wpa-eap',
+        '802-1x.eap',
+        'peap',
+        '802-1x.phase2-auth',
+        'mschapv2',
+        '802-1x.identity',
+        'pos1',
+        '802-1x.password',
+        'pw',
+        '802-1x.system-ca-certs',
+        'yes',
+        '802-1x.domain-suffix-match',
+        'radius.example.com',
+      ]),
+    );
+    expect(add, isNot(contains('wifi-sec.psk')));
+  });
+
+  test('有線の 802.1X を設定し、WireGuard の設定を取り込んでつなぐ', () async {
+    final nm = NetworkManagerClient.instance;
+    final wired = (await nm.devices()).first;
+    await nm.setWired8021x(
+      wired,
+      const EapCredentials(method: 'ttls', identity: 'pos1', password: 'pw'),
+    );
+    expect(
+      fake.calls.firstWhere((c) => c.contains('modify')),
+      containsAllInOrder([
+        'Wired connection 1',
+        '802-1x.eap',
+        'ttls',
+        '802-1x.phase2-auth',
+        'pap',
+      ]),
+    );
+
+    fake.calls.clear();
+    await nm.setWireGuard('[Interface]\nPrivateKey = x\n[Peer]\n');
+    final import = fake.calls.firstWhere((c) => c.contains('import'));
+    expect(import.take(4), ['connection', 'import', 'type', 'wireguard']);
+    expect(import.last, endsWith('/onliposos-vpn.conf'));
+    // 鍵を含むファイルは残さない
+    expect(File(import.last).existsSync(), isFalse);
+    expect(fake.calls.last, [
+      '--wait',
+      '30',
+      'connection',
+      'up',
+      'onliposos-vpn',
+    ]);
+  });
+
+  test('端末の一括設定を Wi-Fi と客用表示に反映する', () async {
+    final display = <bool>[];
+    DeviceProfileService.setCustomerDisplay = (v) async => display.add(v);
+    final errors = await DeviceProfileService.apply({
+      'wifi': {
+        'ssid': 'Shop-WiFi',
+        'hidden': false,
+        'security': 'psk',
+        'password': 'secret123',
+      },
+      'eap': null,
+      'wired_8021x': false,
+      'vpn': null,
+      'customer_display': 'on',
+    });
+    expect(errors, isEmpty);
+    expect(
+      fake.calls.firstWhere((c) => c.contains('add')),
+      containsAllInOrder(['wifi-sec.psk', 'secret123']),
+    );
+    // 802.1X を使わない有線は、今の設定に 802.1X がなければ変えない
+    expect(fake.calls.where((c) => c.contains('remove')), isEmpty);
+    expect(display, [true]);
+
+    fake.failWith =
+        'Error: Connection activation failed: Secrets were required';
+    final failed = await DeviceProfileService.apply({
+      'wifi': {'ssid': 'Shop-WiFi', 'security': 'psk', 'password': 'bad'},
+      'customer_display': 'keep',
+    });
+    expect(failed.single, startsWith('Wi-Fi: '));
   });
 
   test('WPA3 だけのネットワークは SAE', () {

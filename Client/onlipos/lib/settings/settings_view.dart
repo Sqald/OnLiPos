@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:onlipos/settings/key_bindings_view.dart';
 import 'package:onlipos/api/pos_api_client.dart';
 import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/licenses.dart';
@@ -189,6 +190,18 @@ class _SettingsViewState extends State<SettingsView> {
                             ),
                           ),
                         ),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.keyboard_outlined),
+                        title: const Text('キーの割り当て'),
+                        subtitle: const Text('特殊キー・ファンクションキーに操作や商品を割り当てる'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const KeyBindingsView(),
+                          ),
+                        ),
+                      ),
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.description_outlined),

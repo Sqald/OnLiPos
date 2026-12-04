@@ -14,7 +14,7 @@
 <% @stores.each do |store| %>
   <section class="store-pos-group">
     <h2 class="store-pos-title"><%= store.name %> <span class="text-sm-muted">店舗ID: <%= store.ascii_name %></span></h2>
-    <%= data_table([ "端末名", "端末ID", "状態", "ログイン", "最後に使った日時", "アプリ", "操作" ], store.pos_tokens.sort_by(&:id).map { |pos|
+    <%= data_table([ "端末名", "端末ID", "状態", "ログイン", "最後に使った日時", "アプリ", "一括設定", "操作" ], store.pos_tokens.sort_by(&:id).map { |pos|
           status = if pos.disabled? then badge("停止中", :danger)
                    elsif pos.last_used_at && pos.last_used_at > 1.hour.ago then badge("稼働中")
                    else badge("休止中", false) end
@@ -28,7 +28,7 @@
             pos.disabled? ? button_to("停止を解除", enable_dashboard_pos_device_path(pos), method: :patch, class: "btn btn-sm btn-secondary", form: { data: { turbo_confirm: "「#{pos.name}」の停止を解除しますか？" } })
                           : button_to("停止", disable_dashboard_pos_device_path(pos), method: :patch, class: "btn btn-sm btn-danger-outline", form: { data: { turbo_confirm: "「#{pos.name}」を停止しますか？\nこの端末はすぐに使えなくなります（後から解除できます）。" } }),
             button_to("削除", dashboard_pos_device_path(pos), method: :delete, class: "btn btn-sm btn-danger-outline", form: { data: { turbo_confirm: "「#{pos.name}」を削除しますか？\nこの操作は取り消せません。" } })) : ""
-          [ pos.name, pos.ascii_name, status, login, datetime(pos.last_used_at), [ pos.app_version, pos.platform ].compact_blank.join(" / ").presence || "-", actions ] },
+          [ pos.name, pos.ascii_name, status, login, datetime(pos.last_used_at), [ pos.app_version, pos.platform ].compact_blank.join(" / ").presence || "-", device_profile_state(pos), actions ] },
           empty: "この店舗にはまだPOS端末がありません。", action: (link_to("POS端末を追加", new_dashboard_pos_device_path(store_id: store.id), class: "btn btn-primary") if can_write?)) %>
   </section>
 <% end %>

@@ -137,6 +137,254 @@ class BusinessFeaturesTest < ActionDispatch::IntegrationTest
     assert_response :unprocessable_entity
   end
 
+  test "会計の金額でクーポンを自動発行してレシートに載せ、次の会計で1回だけ使え、取消で使えなくなる" do
+    travel_to Time.zone.local(2026, 12, 4, 12, 0)
+    post "/api/v1/pos_devices/open", params: { employee_id: @emp.id, open_date: Date.current.to_s, cash_drawer: %w[10000 5000 1000 500 100 50 10 5 1].to_h { |k| [ k, 0 ] } }, headers: @auth, as: :json
+    @user.coupon_rules.create!(name: "次回お買い物券", trigger_min_total: 1000, discount_value: 100, min_total: 500, valid_days: 30)
+    @user.coupon_rules.create!(name: "大口", trigger_min_total: 5000, discount_type: :percent, discount_value: 10)
+
+    sell([ line(@food) ], 1080)
+    issued = response.parsed_body.dig("receipt", "issued_coupon")
+    coupon = @user.coupons.find_by!(code: issued["code"])
+    assert_match(/\AAC-[A-Z2-9]{8}\z/, coupon.code)
+    assert_equal({ "code" => coupon.code, "name" => "次回お買い物券", "benefit" => "¥100引き", "condition" => "¥500以上のお会計で使えます",
+                   "ends_on" => "2027-01-02" }, issued)
+    assert_includes ReceiptLayout.text(response.parsed_body["receipt"]), "[QR] #{coupon.code}"
+    assert_equal 1, coupon.coupon_rule.issued_count
+
+    # 条件に足りない会計では発行しない
+    tea = @user.products.create!(code: "T", name: "茶", price: 150, tax_rate: 8)
+    sell([ line(tea) ], 150)
+    assert_nil response.parsed_body.dig("receipt", "issued_coupon")
+
+    sell([ line(@food) ], 980, sale: { coupon_code: coupon.code })
+    assert_response :created
+    assert_equal 1, coupon.reload.used_count
+    sell([ line(@food) ], 980, sale: { coupon_code: coupon.code })
+    assert_equal "coupon_invalid", response.parsed_body["code"]
+
+    # 取り消した会計で発行したクーポンは使えなくなる
+    voided = sell([ line(@food) ], 1080)
+    later = @user.coupons.find_by!(issued_sale: voided)
+    post "/api/v1/sales/#{voided.id}/void", params: { employee_ids: [ @emp.id, @emp2.id ], reason: "x" }, headers: @auth, as: :json
+    assert_response :ok
+    assert_not later.reload.active
+
+    sign_in @user
+    get dashboard_coupon_rules_path, headers: BROWSER
+    assert_response :ok
+    assert_match "次回お買い物券", response.body
+  ensure
+    travel_back
+  end
+
+  test "カテゴリは階層にでき、端末へ同期する。自分の下は親にできない" do
+    food = @user.product_categories.create!(name: "食品")
+    meat = @user.product_categories.create!(name: "精肉", parent: food)
+    pork = @user.product_categories.create!(name: "豚肉", parent: meat)
+    assert_equal "食品 > 精肉 > 豚肉", pork.full_name
+    food.parent = pork
+    assert_not food.valid?
+
+    post "/api/v1/products/sync", headers: @auth, as: :json
+    categories = response.parsed_body["categories"].index_by { |c| c["name"] }
+    assert_equal [ nil, food.id, meat.id ], categories.values_at("食品", "精肉", "豚肉").map { |c| c["parent_id"] }
+
+    sign_in @user
+    get dashboard_product_categories_path, headers: BROWSER
+    assert_match "食品 &gt; 精肉 &gt; 豚肉", response.body
+    other = User.create!(login_name: "othercat", email: "oc@example.com", password: "Password1!", password_confirmation: "Password1!",
+                         first_name: "a", last_name: "b", user_type: :individual, confirmed_at: Time.current)
+    foreign = other.product_categories.create!(name: "他社")
+    patch dashboard_product_category_path(meat), params: { product_category: { parent_id: foreign.id } }
+    assert_nil meat.reload.parent_id
+  end
+
+  test "端末の一括設定を店舗に割り当てると端末が受け取り、結果が一覧に出る。秘密は画面に出さない" do
+    get "/api/v1/device_profile", headers: @auth
+    assert_nil response.parsed_body["profile"]
+
+    sign_in @user
+    wg = "[Interface]\nPrivateKey = abc\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = def\nEndpoint = vpn.example.com:51820\nAllowedIPs = 10.0.0.0/24\n"
+    post dashboard_device_profiles_path, params: { device_profile: {
+      name: "本店", wifi_ssid: "shop-wifi", wifi_security: "eap", eap_identity: "pos1", eap_password: "secret-pass", wired_8021x: "1",
+      vpn_enabled: "1", wireguard_config: wg, customer_display: "on", store_ids: [ @store.id ]
+    } }
+    profile = @user.device_profiles.sole
+    assert_equal @store.reload.device_profile, profile
+
+    get "/api/v1/device_profile", headers: @auth
+    payload = response.parsed_body["profile"]
+    assert_equal({ "ssid" => "shop-wifi", "hidden" => false, "security" => "eap" }, payload["wifi"])
+    assert_equal({ "method" => "peap", "identity" => "pos1", "password" => "secret-pass" }, payload["eap"])
+    assert_equal [ true, "wireguard", wg, "on", profile.version ],
+                 [ payload["wired_8021x"], payload.dig("vpn", "type"), payload.dig("vpn", "config"), payload["customer_display"], payload["version"] ]
+
+    # 空欄で保存しても秘密は残り、画面には出さない
+    patch dashboard_device_profile_path(profile), params: { device_profile: { name: "本店2", eap_password: "", wireguard_config: "" } }
+    assert_equal "secret-pass", profile.reload.eap_password
+    get edit_dashboard_device_profile_path(profile), headers: BROWSER
+    assert_no_match "secret-pass", response.body
+    assert_no_match "PrivateKey", response.body
+
+    post "/api/v1/device_profile/report", params: { version: profile.version }, headers: @auth, as: :json
+    assert_equal profile.version, @pos.reload.device_profile_version
+    get dashboard_pos_devices_path, headers: BROWSER
+    assert_match "反映済み", response.body
+    post "/api/v1/device_profile/report", params: { version: profile.version, error: "Wi-Fi につなげません" }, headers: @auth, as: :json
+    get dashboard_device_profiles_path, headers: BROWSER
+    assert_match "失敗 1", response.body
+
+    # 端末ごとの割り当てが優先、WireGuard でない設定は受け付けない
+    other = @user.device_profiles.create!(name: "別", wifi_ssid: "x", wifi_security: :psk, wifi_password: "password1")
+    @pos.update!(device_profile: other)
+    get "/api/v1/device_profile", headers: @auth
+    assert_equal "password1", response.parsed_body.dig("profile", "wifi", "password")
+    assert_not @user.device_profiles.build(name: "v", vpn_enabled: true, wireguard_config: "hello").valid?
+  end
+
+  test "暗証番号の誤りとロックを操作履歴に残す" do
+    post "/api/v1/pos_devices/verify_employee", params: { code: "E1", pin: "0000" }, headers: @auth, as: :json
+    assert_response :unauthorized
+    log = AuditLog.where(user: @user, action: "pin_failed").sole
+    assert_equal [ "E1", "P1", 1 ], [ log.target_name, log.details["端末"], log.details["続けて失敗"] ]
+    @emp.update_column(:locked_at, Time.current)
+    post "/api/v1/pos_devices/verify_employee", params: { code: "E1", pin: "1234" }, headers: @auth, as: :json
+    assert AuditLog.exists?(user: @user, action: "pin_locked")
+  end
+
+  test "練習モードの会計は確かめてレシートを返すが、何も残さない" do
+    @user.update!(point_yen_per_point: 100)
+    customer = @user.customers.create!(name: "会員", phone: "0312345678")
+    @user.coupon_rules.create!(name: "次回券", trigger_min_total: 0, discount_value: 50)
+    sequence = @pos.reload.next_receipt_sequence
+    assert_no_difference [ "Sale.count", "JournalEntry.count", "Coupon.count", "PointTransaction.count" ] do
+      sell([ line(@food) ], 1080, training: true, customer_code: customer.code)
+    end
+    assert_response :ok
+    body = response.parsed_body
+    assert body["training"]
+    assert_equal [ "練習", nil, nil ], body["receipt"].values_at("receipt_number", "issued_coupon", "points_balance")
+    assert_equal 1080, body["receipt"]["total_amount"]
+    assert_equal sequence, @pos.reload.next_receipt_sequence
+    assert_equal 0, customer.reload.points
+
+    # 練習でも、値段の確かめはいつもどおり
+    sell([ line(@food, unit: 500) ], 500, training: true)
+    assert_response :forbidden
+  end
+
+  test "店舗価格は期限を過ぎると基本価格に戻り、CSVでまとめて設定できる" do
+    tea = @user.products.create!(code: "T", name: "茶", price: 150, tax_rate: 8)
+    sign_in @user
+    get prices_dashboard_store_path(@store, q: "弁当")
+    assert_response :ok
+    patch update_prices_dashboard_store_path(@store), params: { price_overrides: { @food.id => "980" }, price_ends_on: { @food.id => "2026-12-10" } }
+    price = Price.find_by!(store: @store, product: @food)
+    assert_equal [ 980, Date.new(2026, 12, 10) ], [ price.amount, price.ends_on ]
+
+    csv = "商品コード,価格,期限\nT,120,\nF,,\n"
+    post import_prices_dashboard_store_path(@store), params: { file: Rack::Test::UploadedFile.new(StringIO.new(csv), "text/csv", original_filename: "p.csv") }
+    assert_match "1 件設定し、1 件を基本価格に戻しました", flash[:notice]
+    assert_nil Price.find_by(store: @store, product: @food)
+    assert_equal 120, Price.find_by!(store: @store, product: tea).amount
+
+    # 誤りがあれば何も変えない
+    bad = "商品コード,価格,期限\nT,99,\nNOPE,1,\nF,abc,\n"
+    post import_prices_dashboard_store_path(@store), params: { file: Rack::Test::UploadedFile.new(StringIO.new(bad.encode("Windows-31J")), "text/csv", original_filename: "p.csv") }
+    assert_match "3行目", flash[:alert]
+    assert_match "4行目", flash[:alert]
+    assert_equal 120, Price.find_by!(store: @store, product: tea).amount
+
+    get export_prices_dashboard_store_path(@store)
+    assert_match "T,茶,150,120,", response.body
+
+    # 期限の翌日に同期すると基本価格に戻る
+    Price.find_by!(store: @store, product: tea).update!(ends_on: Date.current)
+    travel_to 1.day.from_now do
+      post "/api/v1/products/sync", headers: @auth, as: :json
+      assert_equal 150, response.parsed_body["products"].find { |p| p["code"] == "T" }["price"]
+    end
+    assert_nil Price.find_by(store: @store, product: tea)
+  end
+
+  test "商品ごとのポイント率と、税抜の金額に付ける設定" do
+    @user.update!(point_yen_per_point: 100)
+    customer = @user.customers.create!(name: "会員", phone: "0312345678")
+    tea = @user.products.create!(code: "T", name: "茶", price: 540, tax_rate: 8, point_rate: 5)
+    # 弁当 1080 円は 100 円ごとに 1 ポイント（10）、茶 540 円は 5%（27）
+    sell([ line(@food), line(tea) ], 1620, customer_code: customer.code)
+    assert_response :created
+    assert_equal 37, customer.reload.points
+
+    # 税抜: 弁当 1000 円 → 10、茶 500 円 × 5% → 25
+    @user.update!(point_basis: :tax_excluded)
+    sell([ line(@food), line(tea) ], 1620, customer_code: customer.code)
+    assert_equal 37 + 35, customer.reload.points
+
+    # 1 ポイントの円を 0 にすると、率を決めた商品にだけ付ける
+    @user.update!(point_yen_per_point: 0, point_basis: :tax_included)
+    sell([ line(@food), line(tea) ], 1620, customer_code: customer.code)
+    assert_equal 72 + 27, customer.reload.points
+
+    sign_in @user
+    patch dashboard_product_path(tea), params: { product: { point_rate: "101" } }
+    assert_response :unprocessable_entity
+  end
+
+  test "お店のロゴを登録・削除でき、端末はレシート用のロゴを受け取る" do
+    # 登録前は仮のロゴ
+    get "/api/v1/products/receipt_logo", headers: @auth
+    assert_equal "image/png", response.media_type
+    default_logo = response.body
+    post "/api/v1/products/sync", headers: @auth, as: :json
+    settings = response.parsed_body["settings"]
+    assert_equal [ false, "default" ], settings.values_at("receipt_logo_enabled", "receipt_logo_version")
+
+    sign_in @user
+    get dashboard_logo_path
+    assert_response :redirect
+    png = Rack::Test::UploadedFile.new(StringIO.new(Base64.decode64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")), "image/png", original_filename: "logo.png")
+    patch dashboard_account_settings_path, params: { user: { logo: png, receipt_logo_enabled: "1" } }
+    assert @user.reload.logo.attached?
+    assert @user.receipt_logo_enabled
+    get dashboard_logo_path
+    assert_equal "image/png", response.media_type
+
+    post "/api/v1/products/sync", headers: @auth, as: :json
+    assert_equal [ true, @user.logo.blob.checksum ], response.parsed_body["settings"].values_at("receipt_logo_enabled", "receipt_logo_version")
+    get "/api/v1/products/receipt_logo", headers: @auth
+    assert_not_equal default_logo, response.body
+
+    svg = Rack::Test::UploadedFile.new(StringIO.new("<svg xmlns='http://www.w3.org/2000/svg'></svg>"), "image/svg+xml", original_filename: "a.svg")
+    patch dashboard_account_settings_path, params: { user: { logo: svg } }
+    assert_response :unprocessable_entity
+
+    patch dashboard_account_settings_path, params: { user: { remove_logo: "1" } }
+    assert_not @user.reload.logo.attached?
+  end
+
+  test "値付けラベルのコードはラベルの価格で売れ、ほかの価格や別の商品は認めない" do
+    @user.update!(instore_barcode_enabled: true)
+    meat = @user.products.create!(code: "01234", name: "豚こま", price: 198, tax_rate: 8, sold_by_weight: true)
+    post "/api/v1/products/sync", headers: @auth, as: :json
+    assert_equal({ "enabled" => true, "prefixes" => InstoreBarcode.prefixes("02,20-29"), "item_digits" => 5, "price_tax_included" => true },
+                 response.parsed_body["settings"]["instore_barcode"])
+
+    # 重さは要らず、値引きの承認も要らない
+    sale = sell([ line(meat, unit: 398).merge(label_barcode: "2001234003988") ], 398)
+    assert_response :created
+    detail = sale.saledetails.sole
+    assert_equal [ 1, 398, nil, nil ], [ detail.quantity, detail.subtotal, detail.weight_grams, detail.original_unit_price ]
+
+    # ラベルと違う単価、別の商品のラベルは値引きの扱い（値引き権限の承認が要る）
+    sell([ line(meat, unit: 300).merge(label_barcode: "2001234003988") ], 300)
+    assert_response :forbidden
+    other = @user.products.create!(code: "09999", name: "牛", price: 500, tax_rate: 8)
+    sell([ line(other, unit: 398).merge(label_barcode: "2001234003988") ], 398)
+    assert_response :forbidden
+  end
+
   # ── 販売促進 ──
   test "タイムセールは値引き権限なしで売れ、時間外は売れない" do
     @user.promotions.create!(name: "夕市", kind: :time_sale, percent_off: 20, products: [ @food ], start_minute: 17 * 60, end_minute: 19 * 60)
@@ -262,6 +510,28 @@ class BusinessFeaturesTest < ActionDispatch::IntegrationTest
     delete "/api/v1/transfer_orders/#{response.parsed_body["id"]}", headers: @auth
     assert_equal [ @food.id, 500 ], response.parsed_body["transfer_order"]["items"].first.then { |i| [ i["product"]["id"], i["weight_grams"] ] }
 
+    # 新しいホスト機は「受け取り中」にして残し、会計が終わったら消す。やめたら一覧に戻す
+    post "/api/v1/transfer_orders", params: { transfer_order: { operator_name: "a", operator_id: 1, total_amount: 1, items: [ item ] } }, headers: @auth, as: :json
+    id = response.parsed_body["id"]
+    delete "/api/v1/transfer_orders/#{id}?claim=1", headers: @auth
+    assert_response :ok
+    get "/api/v1/transfer_orders", headers: @auth
+    assert_empty response.parsed_body["transfer_orders"]
+    other = @store.pos_tokens.create!(name: "P2", ascii_name: "pos2", password: "x", password_confirmation: "x")
+    other.regenerate_token
+    delete "/api/v1/transfer_orders/#{id}?claim=1", headers: { "Authorization" => "Bearer #{other.token}" }
+    assert_response :conflict
+    post "/api/v1/transfer_orders/#{id}/release", headers: @auth
+    get "/api/v1/transfer_orders", headers: @auth
+    assert_equal [ id ], response.parsed_body["transfer_orders"].map { |t| t["id"] }
+    delete "/api/v1/transfer_orders/#{id}?claim=1", headers: @auth
+    post "/api/v1/transfer_orders/#{id}/complete", headers: @auth
+    assert_not TransferOrder.exists?(id)
+    # 受け取られないまま1日たった転送は消す
+    stale = @store.transfer_orders.create!(operator_name: "a", operator_id: 1, total_amount: 1, items: [ item ], created_at: 2.days.ago)
+    get "/api/v1/transfer_orders", headers: @auth
+    assert_not TransferOrder.exists?(stale.id)
+
     post "/api/v1/hold_orders", params: { operator_name: "a", operator_id: 1, total_amount: 1, items: [ item ] }, headers: @auth, as: :json
     number = response.parsed_body["hold_number"]
     delete "/api/v1/hold_orders/#{number}", headers: @auth
@@ -306,11 +576,14 @@ class BusinessFeaturesTest < ActionDispatch::IntegrationTest
     assert_response :not_found
     @pos.update!(disabled_at: nil)
 
+    # 電子レシートは最初は使わない設定
+    assert_not @user.digital_receipt_enabled
+    @user.update!(digital_receipt_enabled: true)
     sale = sell([ line(@food) ], 1080)
     get URI.parse(response.parsed_body["receipt_url"]).path
     assert_response :ok
     assert_match sale.receipt_number, response.body
-    assert_no_match "E1", response.body
+    assert_no_match "E1", Nokogiri::HTML(response.body).at("body").text, "担当者は載せない"
     @user.update!(digital_receipt_enabled: false)
     get digital_receipt_full_path(sale.public_token)
     assert_response :not_found

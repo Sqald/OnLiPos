@@ -4,6 +4,9 @@ class Coupon < ApplicationRecord
   class Unusable < StandardError; end
 
   belongs_to :user
+  # 自動発行したクーポンは、発行のきまりと発行した会計を持つ
+  belongs_to :coupon_rule, optional: true
+  belongs_to :issued_sale, class_name: "Sale", optional: true
   enum :discount_type, { amount: 0, percent: 1 }, prefix: :discount
 
   normalizes :code, with: ->(code) { code.strip.upcase }

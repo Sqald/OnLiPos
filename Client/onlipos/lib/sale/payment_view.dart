@@ -488,7 +488,11 @@ class _PaymentViewState extends State<PaymentView> {
         }
         showMessage(
           context,
-          isOffline ? '会計を端末に保存しました（通信できるようになると自動で送信します）' : '会計が完了しました',
+          response['training'] == true
+              ? '練習の会計が完了しました（売上には計上されません）'
+              : isOffline
+              ? '会計を端末に保存しました（通信できるようになると自動で送信します）'
+              : '会計が完了しました',
           isOffline ? MessageType.warning : MessageType.success,
         );
         // 直前の画面（スキャン画面等）に戻り、完了フラグ(true)を渡す

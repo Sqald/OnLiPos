@@ -49,6 +49,8 @@ Rails.application.routes.draw do
       member do
         get  :prices
         patch :update_prices
+        post :import_prices
+        get  :export_prices
       end
     end
     resources :employees, except: [ :show ]
@@ -85,6 +87,7 @@ Rails.application.routes.draw do
       end
     end
     resources :coupons, except: [ :show ]
+    resources :coupon_rules, except: [ :show ]
     resources :promotions, except: [ :show ]
     resources :customers do
       member do
@@ -126,6 +129,8 @@ Rails.application.routes.draw do
     end
     # 契約・メンバー・操作履歴
     resource :account_settings, only: [ :show, :update ]
+    resource :logo, only: [ :show ]
+    resources :device_profiles, except: [ :show ]
     resources :members, only: [ :index, :new, :create, :update, :destroy ] do
       post :reset_password, on: :member
     end
@@ -169,10 +174,14 @@ Rails.application.routes.draw do
         post :cash_pickup, on: :collection
         get  :register_report, on: :collection
       end
+      resource :device_profile, only: [ :show ] do
+        post :report
+      end
       resources :products do
         post :sync,   on: :collection
         get  :lookup, on: :collection
         get  :image,  on: :member
+        get  :receipt_logo, on: :collection
       end
       resources :sales, only: [ :create, :index ] do
         get :summary, on: :collection
@@ -198,7 +207,12 @@ Rails.application.routes.draw do
       # 小売店モード用：保留注文（店舗内POS共有）
       resources :hold_orders, only: [ :index, :create, :destroy ]
       # ホスト・クライアントモード用：転送注文（クライアントからホストへのカート転送）
-      resources :transfer_orders, only: [ :index, :create, :destroy ]
+      resources :transfer_orders, only: [ :index, :create, :destroy ] do
+        member do
+          post :complete
+          post :release
+        end
+      end
       # レジ現金の入出金（釣銭補充・雑入出金・途中回収）
       resources :cash_movements, only: [ :index, :create ]
       # 会員

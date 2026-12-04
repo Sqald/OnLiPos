@@ -18,7 +18,7 @@ class DashboardUiTest < ActionDispatch::IntegrationTest
   def menu_paths
     Rails.application.routes.routes.filter_map do |r|
       path = r.path.spec.to_s.delete_suffix("(.:format)")
-      path if r.verb == "GET" && path.start_with?("/dashboard") && path.exclude?(":") && %w[/dashboard/security/recovery_codes /dashboard/products/export].exclude?(path)
+      path if r.verb == "GET" && path.start_with?("/dashboard") && path.exclude?(":") && %w[/dashboard/security/recovery_codes /dashboard/products/export /dashboard/logo].exclude?(path)
     end.uniq
   end
 

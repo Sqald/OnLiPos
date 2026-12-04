@@ -32,6 +32,7 @@ ja:
       product_bundle: "セット商品"
       option_group: "オプション"
       coupon: "クーポン"
+      coupon_rule: "クーポンの自動発行"
       promotion: "自動値引き"
       customer: "会員"
       supplier: "仕入先"
@@ -49,6 +50,13 @@ ja:
         tax_rounding_method: "消費税の1円未満"
         point_yen_per_point: "いくらで1ポイント付けるか"
         receipt_footer: "レシートの最後に入れる文"
+        logo: "ロゴ"
+        receipt_logo_enabled: "レシートのロゴ"
+        instore_barcode_enabled: "値付けラベルのコード"
+        instore_barcode_prefixes: "値付けラベルの先頭の番号"
+        instore_barcode_item_digits: "品番の桁数"
+        instore_price_tax_included: "値付けラベルの価格"
+        point_basis: "ポイントを付ける金額"
         terms_of_service: "利用規約"
         role: "役割"
         login_name: "企業ID・ログイン名"
@@ -61,6 +69,7 @@ ja:
       product:
         code: "商品コード"
         name: "商品名"
+        point_rate: "ポイント率"
         tax_rate: "消費税率"
         tax_type: "価格に税を含むか"
         cost_price: "原価"
@@ -74,6 +83,7 @@ ja:
         image: "商品画像"
       product_category:
         name: "カテゴリ名"
+        parent: "上のカテゴリ"
       product_bundle:
         code: "セットコード"
         name: "セット名"
@@ -92,6 +102,13 @@ ja:
         discount_value: "割引額 / 割引率"
         min_total: "最低金額"
         usage_limit: "利用回数の上限"
+      coupon_rule:
+        name: "名称"
+        trigger_min_total: "発行する会計の金額"
+        discount_type: "割引の種類"
+        discount_value: "割引額 / 割引率"
+        min_total: "使える最低金額"
+        valid_days: "使える日数"
       promotion:
         name: "名称"
         kind: "種類"

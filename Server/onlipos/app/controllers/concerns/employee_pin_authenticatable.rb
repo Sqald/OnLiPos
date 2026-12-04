@@ -11,11 +11,13 @@ module EmployeePinAuthenticatable
     return pin_error(not_found_message, :unauthorized) if employee.nil? || employee.disabled? || pin.blank?
 
     if employee.access_locked?
+      AuditLog.record("pin_locked", target: employee, details: { "端末" => @current_pos.name })
       return pin_error(I18n.t("api.v1.pos_devices.top_user_login.locked", default: "アカウントがロックされています"), :forbidden)
     end
 
     unless employee.authenticate_pin(pin)
       employee.increment_failed_attempts
+      AuditLog.record("pin_failed", target: employee, details: { "端末" => @current_pos.name, "続けて失敗" => employee.failed_attempts })
       return pin_error(I18n.t("api.v1.pos_devices.top_user_login.failure", default: "PINが正しくありません"), :unauthorized)
     end
 

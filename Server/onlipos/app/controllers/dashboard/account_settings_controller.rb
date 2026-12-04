@@ -8,6 +8,7 @@ class Dashboard::AccountSettingsController < Dashboard::BaseController
 
   def update
     @account = current_account
+    @account.logo.purge if params.dig(:user, :remove_logo) == "1" && params.dig(:user, :logo).blank?
     if @account.update(account_params)
       redirect_to dashboard_account_settings_path, notice: "設定を保存しました。端末には次回の同期で反映されます。", status: :see_other
     else
@@ -18,6 +19,7 @@ class Dashboard::AccountSettingsController < Dashboard::BaseController
   private
 
   def account_params
-    params.require(:user).permit(:invoice_registration_number, :tax_rounding_method, :point_yen_per_point, :receipt_footer, :digital_receipt_enabled)
+    params.require(:user).permit(:invoice_registration_number, :tax_rounding_method, :point_yen_per_point, :point_basis, :receipt_footer, :digital_receipt_enabled, :receipt_logo_enabled, :logo,
+                                 :instore_barcode_enabled, :instore_barcode_prefixes, :instore_barcode_item_digits, :instore_price_tax_included)
   end
 end

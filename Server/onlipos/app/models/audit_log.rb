@@ -8,7 +8,9 @@ class AuditLog < ApplicationRecord
 
   ACTION_LABELS = {
     "create" => "登録", "update" => "変更", "destroy" => "削除", "sign_in" => "ログイン", "export" => "出力",
-    "review" => "確認", "view" => "閲覧", "apply" => "反映", "security" => "セキュリティ設定"
+    "review" => "確認", "view" => "閲覧", "apply" => "反映", "security" => "セキュリティ設定",
+    "sign_in_failed" => "ログイン失敗", "pos_login" => "端末のログイン", "pos_login_failed" => "端末のログイン失敗",
+    "pin_failed" => "暗証番号の誤り", "pin_locked" => "暗証番号のロック"
   }.freeze
 
   TARGET_LABELS = {
@@ -17,7 +19,7 @@ class AuditLog < ApplicationRecord
     "StoreStock" => "在庫", "Sale" => "会計",
     "OptionGroup" => "オプション", "Customer" => "会員", "Coupon" => "クーポン", "Promotion" => "自動値引き", "Supplier" => "仕入先",
     "PurchaseOrder" => "発注", "Stocktake" => "棚卸", "ApiKey" => "APIキー", "Webhook" => "Webhook",
-    "EmspfmcIntegration" => "EMSPFMC 連携"
+    "EmspfmcIntegration" => "EMSPFMC 連携", "CouponRule" => "クーポンの自動発行", "DeviceProfile" => "端末の一括設定"
   }.freeze
 
   def action_label = ACTION_LABELS.fetch(action, action)

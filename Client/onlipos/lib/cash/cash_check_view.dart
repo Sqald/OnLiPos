@@ -5,6 +5,7 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:onlipos/cash/cash_difference_warning.dart';
 import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
@@ -109,6 +110,7 @@ class _CashCheckViewState extends State<CashCheckView> {
   /// 入力された金種枚数からレジ金チェックを登録し、成功したら点検レポートを印字する
   Future<void> _submit() async {
     if (_isLoading) return;
+    if (!await confirmCashDifference(context, _diffAmount) || !mounted) return;
 
     setState(() {
       _isLoading = true;

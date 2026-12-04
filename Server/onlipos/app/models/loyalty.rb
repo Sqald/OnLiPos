@@ -42,6 +42,8 @@ module Loyalty
   # 取消: すべて元に戻す
   def apply_void!(sale)
     sale.coupon&.release!
+    # この会計で自動発行したクーポンは使えなくする
+    Coupon.where(issued_sale_id: sale.id).update_all(active: false)
     customer = sale.customer
     return if customer.nil?
 
@@ -50,9 +52,38 @@ module Loyalty
     customer.add_receivable!(-sale.sale_payments.house_account.sum(:amount), sale: sale)
   end
 
+  # 付けるポイント。ポイントで払った分には付けない。
+  # 商品にポイント率（%）があればその明細は率で、ほかの明細はまとめて「何円で1ポイント」で計算する。
+  # 税抜を基準にする設定では、明細の消費税を除いた金額に付ける（どちらも1ポイント未満は切り捨て）
   def earnable_points(sale, used)
-    unit = sale.user.point_yen_per_point
-    unit.positive? ? [ sale.total_amount - used, 0 ].max / unit : 0
+    account = sale.user
+    unit = account.point_yen_per_point
+    paid = [ sale.total_amount - used, 0 ].max
+    details = sale.saledetails.includes(:product).to_a
+    rated = details.select { |d| d.product&.point_rate }
+    if rated.empty? && account.point_on_tax_included?
+      return unit.positive? ? paid / unit : 0
+    end
+
+    gross = details.sum { |d| line_gross(d) }
+    return 0 unless gross.positive? && paid.positive?
+
+    ratio = Rational(paid, gross)
+    base = ->(d) { line_base(d, account) * ratio }
+    pooled = (details - rated).sum(Rational(0)) { |d| base.(d) }
+    points = unit.positive? ? (pooled / unit).floor : 0
+    points + rated.sum(Rational(0)) { |d| base.(d) * d.product.point_rate.to_r / 100 }.floor
+  end
+
+  # 明細の税込の金額（外税は税額を足す）
+  def line_gross(detail)
+    detail.subtotal + (detail.tax_exclusive? ? detail.tax_amount : 0)
+  end
+
+  def line_base(detail, account)
+    return line_gross(detail) if account.point_on_tax_included?
+
+    detail.tax_exclusive? || detail.tax_tax_free? ? detail.subtotal : detail.subtotal - detail.tax_amount
   end
 
   def amount_of(payments, method)

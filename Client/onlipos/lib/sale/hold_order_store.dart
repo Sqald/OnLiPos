@@ -1,4 +1,4 @@
-// 小売店モード用：保留注文（HoldOrder）データモデルと、その一覧を保持する
+// 標準・小売店モード用：保留注文（HoldOrder）データモデルと、その一覧を保持する
 // アプリ内メモリストア（HoldOrderStore）を定義する。
 import 'sale_item.dart';
 
@@ -21,7 +21,7 @@ class HoldOrder {
   });
 }
 
-/// 小売店モード用：保留注文をアプリ内メモリで保持するシングルトン。
+/// 標準・小売店モード用：保留注文をアプリ内メモリで保持するシングルトン。
 /// アプリが終了すると消える（永続化なし）。
 class HoldOrderStore {
   static final HoldOrderStore _instance = HoldOrderStore._internal();

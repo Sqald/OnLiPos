@@ -43,6 +43,7 @@ module ReceiptLayout
     footer = d["footer"].to_s.split("\n").map(&:strip).reject(&:empty?)
     footer.each { |f| out << line(f, align: 1) }
     out << line("今回ポイント #{d['points_earned']} / 残高 #{d['points_balance']}", align: 1) if d["points_balance"]
+    out.concat(coupon(d["issued_coupon"])) if d["issued_coupon"]
     out << line("ご利用ありがとうございます", align: 1)
     if d["receipt_url"].present?
       out.push(line("電子レシート", align: 1), qr(d["receipt_url"]), line, line("返品用", align: 1))
@@ -90,6 +91,14 @@ module ReceiptLayout
       out << line(l["discount_reason"].present? ? "[値引: #{l['discount_reason']}]" : "[値引]", align: 2)
     end
     out
+  end
+
+  # 自動発行したクーポン。コードは QR でも読める
+  def coupon(c)
+    out = [ rule, line("次回使えるクーポン", align: 1, bold: true), line(c["name"], align: 1),
+            line(c["benefit"], align: 1, size: 3, bold: true) ]
+    out << line(c["condition"], align: 1) if c["condition"].present?
+    out.push(line("有効期限 #{c['ends_on']} まで", align: 1), qr(c["code"]), line(c["code"], align: 1), rule)
   end
 
   def tax_lines(d)

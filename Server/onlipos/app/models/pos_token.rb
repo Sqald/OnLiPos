@@ -5,6 +5,10 @@ class PosToken < ApplicationRecord
   # アソシエーション
   belongs_to :store
   belongs_to :provisioning, optional: true
+  # 端末ごとの一括設定（なければ店舗の設定を使う）
+  belongs_to :device_profile, optional: true
+
+  def effective_device_profile = device_profile || store.device_profile
   # 売上・返品の「どのレジで」を失わないよう、履歴のある端末は削除できない
   has_many :sales, dependent: :restrict_with_error
   has_many :refunds, dependent: :restrict_with_error

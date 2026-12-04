@@ -3,6 +3,8 @@ require "csv"
 # 各種売上レポート（日次/月次/商品別/支払方法別/税率別/担当者別/客層別）を集計して表示する画面。
 # HTML表示のほか、CSV形式でのダウンロードにも対応する。
 class Dashboard::ReportsController < Dashboard::BaseController
+  include HeavyQuery
+  around_action :limit_query_time, only: :index
   # 検索条件（店舗・期間）が指定された場合のみ各種集計を実行し、@daily_summary等の
   # インスタンス変数にセットする。未指定時は空の集計結果を返す（負荷軽減）。
   def index
@@ -10,6 +12,7 @@ class Dashboard::ReportsController < Dashboard::BaseController
     @allowed_store_ids = @stores.pluck(:id)
 
     default_period(Date.current.beginning_of_month) unless search_performed?
+    limit_report_period
 
     # 集計は営業日（business_date）基準・取消（VOID）除外
     scope = build_scope
@@ -37,7 +40,8 @@ class Dashboard::ReportsController < Dashboard::BaseController
       )
       .map { |month, cnt, amount| { month: month, count: cnt, amount: amount } }
 
-    sale_ids = scope.pluck(:id)
+    # 会計の ID を読み出さず、DB の中で絞り込む（会計が多くてもメモリを使わない）
+    sale_ids = scope.select(:id)
     @product_ranking = Saledetail
       .where(sale_id: sale_ids)
       .group(:product_name)

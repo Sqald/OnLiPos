@@ -2,7 +2,7 @@
 
 /* ロゴ */
 .brand { display: inline-flex; align-items: center; gap: 0.55rem; font-size: 1.25rem; font-weight: 800; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; }
-.brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--primary); color: #fff; font-size: 1.1rem; }
+.brand-mark { display: block; height: 32px; width: auto; max-width: 140px; object-fit: contain; border-radius: 9px; }
 
 /* 一般ページのヘッダー */
 .main-header { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 100; }

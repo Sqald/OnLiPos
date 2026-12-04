@@ -2,19 +2,27 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:onlipos/journal/journal_detail_view.dart';
+import 'package:onlipos/product/catalog_service.dart';
+import 'package:onlipos/product/database_service.dart';
+import 'package:onlipos/product/product.dart';
 import 'package:onlipos/receipt/receipt_layout.dart';
 import 'package:onlipos/receipt/receipt_preview.dart';
 import 'package:onlipos/receipt/receipt_printer.dart';
 import 'package:onlipos/sale/cart_panel.dart';
 import 'package:onlipos/sale/cart_pricing.dart';
+import 'package:onlipos/sale/host_waiting_view.dart';
 import 'package:onlipos/sale/offline_sale_repository.dart';
 import 'package:onlipos/sale/payment_view.dart';
 import 'package:onlipos/sale/sale_list_view.dart';
 import 'package:onlipos/sale/sale_scan_view.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:onlipos/ui/app_session.dart';
+import 'package:onlipos/ui/status_footer.dart';
 
 import 'support/flow.dart';
 import 'support/input.dart';
@@ -87,6 +95,94 @@ void main() {
         await pressEnter(tester);
         await settle();
         expect(find.text('商品が見つかりません（9999）'), findsOneWidget);
+      });
+    });
+
+    testWidgets('一覧はカテゴリの階層でたどれ、大きいボタンでも選べる', (tester) async {
+      await tester.runAsync(() async {
+        final db = await DatabaseService.instance.database;
+        await db.insert('products', {
+          ...Product(
+            id: 3,
+            code: '4903',
+            name: '豚ばら',
+            price: 280,
+            taxRate: 8,
+            categoryId: 12,
+          ).toMap(),
+          'status': 'active',
+        });
+        await db.insert('catalog_meta', {
+          'key': 'categories',
+          'value': jsonEncode([
+            {'id': 11, 'name': '食品', 'parent_id': null, 'display_order': 0},
+            {'id': 12, 'name': '精肉', 'parent_id': 11, 'display_order': 0},
+          ]),
+        });
+        CatalogService.instance.invalidate();
+      });
+      addTearDown(() async {
+        await tester.runAsync(() async {
+          final db = await DatabaseService.instance.database;
+          await db.delete('products', where: 'id = 3');
+          await db.delete('catalog_meta', where: "key = 'categories'");
+          CatalogService.instance.invalidate();
+        });
+      });
+      const view = SaleListView(operatorName: '山田', operatorId: 1);
+      await flow.run(tester, view, (settle) async {
+        expect(find.text('鮭おにぎり'), findsOneWidget);
+        await tester.tap(find.text('食品'));
+        await settle();
+        await tester.tap(find.text('精肉'));
+        await settle();
+        expect(find.text('豚ばら'), findsOneWidget);
+        expect(find.text('鮭おにぎり'), findsNothing);
+        await tester.tap(find.text('すべて'));
+        await settle();
+        expect(find.text('鮭おにぎり'), findsOneWidget);
+
+        await tester.tap(find.byTooltip('大きいボタンで表示する'));
+        await settle();
+        await tester.tap(find.text('豚ばら'));
+        await settle();
+        expect(find.text('1 点　−'), findsOneWidget);
+        expect(find.text('1 点'), findsOneWidget);
+      });
+    });
+
+    testWidgets('割り当てたキーで、商品を足して会計へ進める', (tester) async {
+      final bindings = jsonEncode([
+        {
+          'usage': PhysicalKeyboardKey.f9.usbHidUsage,
+          'label': 'F9',
+          'action': 'product:4901',
+        },
+        {
+          'usage': PhysicalKeyboardKey.f10.usbHidUsage,
+          'label': 'F10',
+          'action': 'subtotal',
+        },
+      ]);
+      await flow.run(tester, scan(), storage: {'KeyBindings': bindings}, (
+        settle,
+      ) async {
+        await settle();
+        for (var i = 0; i < 2; i++) {
+          await tester.sendKeyEvent(
+            LogicalKeyboardKey.f9,
+            physicalKey: PhysicalKeyboardKey.f9,
+          );
+          await settle();
+        }
+        expect(find.text('鮭おにぎり'), findsOneWidget);
+        expect(find.text('2 点'), findsOneWidget);
+        await tester.sendKeyEvent(
+          LogicalKeyboardKey.f10,
+          physicalKey: PhysicalKeyboardKey.f10,
+        );
+        await settle();
+        expect(find.byType(PaymentView), findsOneWidget);
       });
     });
 
@@ -288,6 +384,128 @@ void main() {
         );
         expect(next, '13');
       });
+    });
+  });
+
+  group('ホスト機', () {
+    testWidgets('受け取った転送は会計をやめると戻す', (tester) async {
+      flow.respond = (r) {
+        if (r.url.path.endsWith('/transfer_orders') && r.method == 'GET') {
+          return {
+            'success': true,
+            'transfer_orders': [
+              {
+                'id': 7,
+                'operator_name': '佐藤',
+                'operator_id': 2,
+                'total_amount': 300,
+                'item_count': 2,
+                'table_number': null,
+                'created_at': '2026-12-04T12:00:00+09:00',
+              },
+            ],
+          };
+        }
+        if (r.url.path.endsWith('/transfer_orders/7') && r.method == 'DELETE') {
+          return {
+            'success': true,
+            'transfer_order': {
+              'id': 7,
+              'operator_name': '佐藤',
+              'operator_id': 2,
+              'total_amount': 300,
+              'table_number': null,
+              'items': [riceItem(quantity: 2).toJson()],
+            },
+          };
+        }
+        return {'success': true};
+      };
+      const view = HostWaitingView(operatorName: '山田', operatorId: 1);
+      await flow.run(tester, view, (settle) async {
+        await settle();
+        await tester.tap(find.text('受け取る').first);
+        await settle();
+        await tester.tap(find.text('受け取る').last);
+        await settle();
+        final claim = flow.to('/transfer_orders/7').single;
+        expect(claim.url.queryParameters['claim'], '1');
+        expect(find.text('鮭おにぎり'), findsOneWidget);
+        await tester.tap(find.text('すべて取り消す'));
+        await settle();
+        await tester.tap(find.text('すべて取り消す').last);
+        await settle();
+        await tester.state<NavigatorState>(find.byType(Navigator)).maybePop();
+        await settle();
+        expect(flow.to('/transfer_orders/7/release'), hasLength(1));
+      });
+    });
+  });
+
+  group('練習モード', () {
+    setUp(() => AppSession.instance.setTraining(true));
+    tearDown(() => AppSession.instance.setTraining(false));
+
+    testWidgets('練習の会計は「練習」と送り、番号を進めない', (tester) async {
+      flow.respond = (r) => {
+        'success': true,
+        'training': true,
+        'receipt_number': '練習',
+        'next_receipt_sequence': null,
+        'receipt': saleReceipt(300),
+      };
+      await flow.run(tester, payment(), (settle) async {
+        await tester.tap(find.text('現金でお会計'));
+        await settle();
+        await tester.tap(find.text('¥1,000'));
+        await tester.pump();
+        await tester.tap(find.text('会計を完了する'));
+        await settle();
+        await tester.tap(find.text('次のお客様へ'));
+        await settle();
+        expect(find.text('練習の会計が完了しました（売上には計上されません）'), findsOneWidget);
+        expect(flow.bodyOf(flow.to('/sales').single)['training'], isTrue);
+        final next = await const FlutterSecureStorage().read(
+          key: 'NextReceiptSequence',
+        );
+        expect(next, '12');
+      });
+    });
+
+    testWidgets('通信できなくても、練習の会計は端末に保存しない', (tester) async {
+      flow.respond = (_) => const SocketException('down');
+      await flow.run(tester, payment(), (settle) async {
+        await tester.tap(find.text('現金でお会計'));
+        await settle();
+        await tester.tap(find.text('¥1,000'));
+        await tester.pump();
+        await tester.tap(find.text('会計を完了する'));
+        await settle();
+        await tester.tap(find.text('次のお客様へ'));
+        await settle();
+        final rows = await tester.runAsync(OfflineSaleRepository().getPending);
+        expect(rows, isEmpty);
+      });
+    });
+
+    testWidgets('練習中は画面の上に帯を出す', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: TrainingBanner())),
+      );
+      expect(find.text('練習モード　会計は売上に計上されません'), findsOneWidget);
+      AppSession.instance.setTraining(false);
+      await tester.pump();
+      expect(find.text('練習モード　会計は売上に計上されません'), findsNothing);
+    });
+
+    test('レシートの最初と最後に「練習」と入れる', () {
+      final lines = ReceiptPrinter.trainingLines([const ReceiptLine('SHOP')]);
+      expect(lines.map((l) => l.text), [
+        '＊＊ 練習 ＊＊',
+        '売上には計上されません',
+        'SHOP',
+        '＊＊ 練習 ＊＊',
+      ]);
     });
   });
 

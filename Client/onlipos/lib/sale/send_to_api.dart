@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:onlipos/api/pos_api_client.dart';
 import 'package:onlipos/receipt/receipt_document.dart';
 import 'package:onlipos/sale/offline_sale_repository.dart';
+import 'package:onlipos/ui/app_session.dart';
 
 class SentToApi {
   static const _storage = SecureStore();
@@ -101,8 +102,18 @@ class SentToApi {
       'local_next_receipt_sequence': await _localNextSequence(),
     };
 
-    Future<Map<String, dynamic>> saveOffline() =>
-        _saveOffline(requestBody, soldAt, localReceipt);
+    // 練習モード: サーバーは確かめるだけで何も残さない。通信できなくても端末には保存しない
+    final training = AppSession.instance.training;
+    if (training) requestBody['training'] = true;
+
+    Future<Map<String, dynamic>> saveOffline() => training
+        ? Future.value({
+            'success': true,
+            'training': true,
+            'receipt_number': '練習',
+            'receipt': ?localReceipt?.call('練習', soldAt),
+          })
+        : _saveOffline(requestBody, soldAt, localReceipt);
 
     try {
       final response = await _post('/api/v1/sales', requestBody);
@@ -110,6 +121,7 @@ class SentToApi {
       if (_isRegistered(response)) {
         final responseData = jsonDecode(response.body) as Map<String, dynamic>;
         if (responseData['success'] == true) {
+          if (training) return responseData;
           await _storeNextSequence(responseData['next_receipt_sequence']);
           // オンライン会計成功時にオフラインキューの送信も試みる（バックグラウンド）
           _tryDrainInBackground();

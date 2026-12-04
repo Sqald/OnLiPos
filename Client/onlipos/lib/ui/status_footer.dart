@@ -37,6 +37,7 @@ Widget _withFooter(BuildContext context, Widget? child) {
   }
   return Column(
     children: [
+      const TrainingBanner(),
       Expanded(
         child: MediaQuery.removePadding(
           context: context,
@@ -46,6 +47,46 @@ Widget _withFooter(BuildContext context, Widget? child) {
       ),
       const StatusFooter(),
     ],
+  );
+}
+
+/// 練習モードの間だけ、画面の上に出す帯（会計が売上に計上されないことを常に見せる）
+class TrainingBanner extends StatelessWidget {
+  const TrainingBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: AppSession.instance,
+    builder: (context, _) {
+      if (!AppSession.instance.training) return const SizedBox.shrink();
+      return Material(
+        color: const Color(0xFFE8590C),
+        child: SafeArea(
+          bottom: false,
+          child: SizedBox(
+            height: 34,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: const [
+                Icon(Icons.school, color: Colors.white, size: 20),
+                SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    '練習モード　会計は売上に計上されません',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
   );
 }
 

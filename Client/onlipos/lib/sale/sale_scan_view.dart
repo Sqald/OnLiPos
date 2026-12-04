@@ -26,6 +26,9 @@ import 'package:onlipos/sale/send_to_api.dart';
 import 'package:onlipos/sale/sale_item.dart';
 import 'package:onlipos/sale/table_order_store.dart';
 import 'package:onlipos/sale/hold_order_store.dart';
+import 'package:onlipos/sale/instore_barcode.dart';
+import 'package:onlipos/ui/app_session.dart';
+import 'package:onlipos/ui/key_bindings.dart';
 import 'package:onlipos/sale/table_order_api.dart';
 import 'package:onlipos/sale/hold_order_api.dart';
 import 'package:onlipos/sale/transfer_order_api.dart';
@@ -49,6 +52,9 @@ class SaleScanView extends StatefulWidget {
   /// ホストがクライアントから受け取った転送注文のプリロードアイテム
   final List<ScannedItem>? initialItems;
 
+  /// ホスト機が受け取った転送（会計が終わったら消し、やめたら戻す）
+  final int? transferId;
+
   const SaleScanView({
     super.key,
     required this.operatorName,
@@ -56,6 +62,7 @@ class SaleScanView extends StatefulWidget {
     this.storeMode = 'standard',
     this.tableNumber,
     this.initialItems,
+    this.transferId,
   });
 
   @override
@@ -82,7 +89,6 @@ class _SaleScanViewState extends State<SaleScanView> {
   final Map<String, int> _sentToKitchen = {};
 
   bool get _isRestaurant => widget.storeMode == 'restaurant';
-  bool get _isRetail => widget.storeMode == 'retail';
   bool get _isClient => _posRole == 'client';
 
   @override
@@ -90,6 +96,7 @@ class _SaleScanViewState extends State<SaleScanView> {
     super.initState();
     _loadPosRole();
     _loadPricing();
+    KeyBindings.instance.load();
     // プリロードアイテムがあれば展開（ホスト受け取り時）
     if (widget.initialItems != null && widget.initialItems!.isNotEmpty) {
       _scannedItems.addAll(widget.initialItems!);
@@ -121,9 +128,16 @@ class _SaleScanViewState extends State<SaleScanView> {
 
   @override
   void dispose() {
+    // 転送の会計をせずに閉じたら、ほかの端末が受け取れるように戻す
+    final transfer = widget.transferId;
+    if (transfer != null && !_transferDone) {
+      TransferOrderApi.release(transfer);
+    }
     _focusNode.dispose();
     super.dispose();
   }
+
+  bool _transferDone = false;
 
   // ---- テーブル注文の読み込み（飲食店モード） ----------------------
 
@@ -153,6 +167,8 @@ class _SaleScanViewState extends State<SaleScanView> {
   /// 失敗時はローカルストアにフォールバック。
   void _triggerTableSave() {
     if (!_isRestaurant || widget.tableNumber == null) return;
+    // 練習の会計は、卓の注文としても残さない
+    if (AppSession.instance.training) return;
     final snapshot = List<ScannedItem>.from(_scannedItems);
     TableOrderApi.saveItems(widget.tableNumber!, snapshot).catchError((_) {
       TableOrderStore().saveItems(widget.tableNumber!, snapshot);
@@ -169,6 +185,23 @@ class _SaleScanViewState extends State<SaleScanView> {
     final product = await _productRepository.findProductByCode(barcode);
     if (product != null) {
       await _addProduct(product);
+      return;
+    }
+
+    // 量り売りの値付けラベル: ラベルの価格で1点ずつ別の行に加える
+    final labelItem = await InstoreBarcode.lookup(
+      barcode,
+      _productRepository,
+      eatIn: _eatIn,
+    );
+    if (labelItem != null) {
+      if (!mounted) return;
+      setState(() {
+        _scannedItems.insert(0, labelItem);
+        _calculateTotals();
+      });
+      _triggerTableSave();
+      _focusNode.requestFocus();
       return;
     }
 
@@ -557,6 +590,11 @@ class _SaleScanViewState extends State<SaleScanView> {
     if (result == 'master_updated') await _refreshCart();
     if (result == true) {
       _sentToKitchen.clear();
+      final transfer = widget.transferId;
+      if (transfer != null && !_transferDone) {
+        _transferDone = true;
+        TransferOrderApi.complete(transfer);
+      }
       if (_isRestaurant && widget.tableNumber != null) {
         TableOrderApi.clearTable(widget.tableNumber!).catchError((_) {
           TableOrderStore().clearTable(widget.tableNumber!);
@@ -569,7 +607,7 @@ class _SaleScanViewState extends State<SaleScanView> {
     }
   }
 
-  // ---- 小売店モード：保留 ----------------------------------------
+  // ---- 保留（標準・小売店モード） ----------------------------------------
 
   // カートが空なら保留呼び出しダイアログ、商品があれば現在のカートを保留にする
   void _holdOrRecall() {
@@ -744,8 +782,34 @@ class _SaleScanViewState extends State<SaleScanView> {
 
   // ---- キーボードスキャン -------------------------------------------
 
-  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) =>
-      _scanner.handle(event);
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    final action = KeyBindings.instance.actionFor(event);
+    if (action == null) return _scanner.handle(event);
+    _runKeyAction(action);
+    return KeyEventResult.handled;
+  }
+
+  // 設定で割り当てたキーの操作
+  void _runKeyAction(String action) {
+    final code = KeyAction.productCode(action);
+    if (code != null) {
+      _onBarcodeScanned(code);
+      return;
+    }
+    switch (action) {
+      case KeyAction.subtotal when _scannedItems.isNotEmpty:
+        _isClient ? _transferToHost() : _subtotal();
+      case KeyAction.clear when _scannedItems.isNotEmpty:
+        _allClear();
+      case KeyAction.hold
+          when !_isRestaurant && !_isClient && !AppSession.instance.training:
+        _holdOrRecall();
+      case KeyAction.code:
+        _inputCode();
+      case KeyAction.back:
+        Navigator.of(context).maybePop();
+    }
+  }
 
   // ---- UI ----------------------------------------------------------
 
@@ -830,7 +894,10 @@ class _SaleScanViewState extends State<SaleScanView> {
                           label: 'コードを入力',
                           onTap: _inputCode,
                         ),
-                        if (_isRetail && !_isClient)
+                        // 保留は飲食店モード（卓で預かる）以外で使える
+                        if (!_isRestaurant &&
+                            !_isClient &&
+                            !AppSession.instance.training)
                           (
                             icon: _scannedItems.isEmpty
                                 ? Icons.call_received

@@ -18,12 +18,18 @@ class CatalogService {
   List<ScheduledChange>? _changes;
   List<Promotion>? _promotions;
   Map<String, dynamic>? _settings;
+  List<ProductCategory>? _categories;
 
   static Future<void> saveMeta(
     DatabaseExecutor db,
     Map<String, dynamic> response,
   ) async {
-    for (final key in const ['promotions', 'scheduled_changes', 'settings']) {
+    for (final key in const [
+      'promotions',
+      'scheduled_changes',
+      'settings',
+      'categories',
+    ]) {
       if (response[key] == null) continue;
       await db.insert('catalog_meta', {
         'key': key,
@@ -37,6 +43,7 @@ class CatalogService {
     _changes = null;
     _promotions = null;
     _settings = null;
+    _categories = null;
   }
 
   Future<dynamic> _read(String key) async {
@@ -59,6 +66,12 @@ class CatalogService {
           .map((e) => Promotion.fromMap(e as Map<String, dynamic>))
           .toList();
 
+  /// カテゴリの階層（表示順）。古いサーバーから同期したときは空
+  Future<List<ProductCategory>> categories() async =>
+      _categories ??= ((await _read('categories') as List<dynamic>?) ?? [])
+          .map((e) => ProductCategory.fromMap(e as Map<String, dynamic>))
+          .toList();
+
   Future<Map<String, dynamic>> settings() async =>
       _settings ??= (await _read('settings') as Map<String, dynamic>?) ?? {};
 
@@ -79,4 +92,26 @@ class CatalogService {
       value: settings['tax_rounding_method']?.toString() ?? 'round_down',
     );
   }
+}
+
+/// 商品のカテゴリ（parentId で階層になる）
+class ProductCategory {
+  const ProductCategory({
+    required this.id,
+    required this.name,
+    this.parentId,
+    this.displayOrder = 0,
+  });
+
+  factory ProductCategory.fromMap(Map<String, dynamic> map) => ProductCategory(
+    id: (map['id'] as num).toInt(),
+    name: '${map['name']}',
+    parentId: (map['parent_id'] as num?)?.toInt(),
+    displayOrder: (map['display_order'] as num?)?.toInt() ?? 0,
+  );
+
+  final int id;
+  final String name;
+  final int? parentId;
+  final int displayOrder;
 }

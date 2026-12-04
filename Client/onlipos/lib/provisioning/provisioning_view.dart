@@ -68,58 +68,7 @@ class _ProvisioningPageState extends State<ProvisioningPage> {
         setState(() => _statusMessage = '端末の設定を読み込んでいます…');
         try {
           final provisioningData = await ProvisioningApi.getProvisioning();
-          if (provisioningData['hardware_settings'] != null) {
-            final hw = provisioningData['hardware_settings'];
-            if (hw['receipt_printer_ip'] != null) {
-              final val = hw['receipt_printer_ip'].toString();
-              await storage.write(key: 'PrinterIP', value: val);
-              _syncedSettings['プリンター'] = val;
-            }
-            if (hw['drawer_kick_command'] != null) {
-              final val = hw['drawer_kick_command'].toString();
-              await storage.write(key: 'DrawerKickCommand', value: val);
-            }
-            if (hw['pos_role'] != null) {
-              final val = hw['pos_role'].toString();
-              await storage.write(key: 'PosRole', value: val);
-              final roleLabel = val == 'host'
-                  ? 'ホスト機'
-                  : val == 'client'
-                  ? 'クライアント機'
-                  : '標準';
-              _syncedSettings['端末の役割'] = roleLabel;
-            }
-          }
-          if (provisioningData['store_context'] != null) {
-            final storeCtx = provisioningData['store_context'];
-            if (storeCtx['store_name'] != null) {
-              final val = storeCtx['store_name'].toString();
-              await storage.write(key: 'StoreName', value: val);
-              _syncedSettings['店舗'] = val;
-            }
-            if (storeCtx['tax_rate_standard'] != null) {
-              await storage.write(
-                key: 'TaxRateStandard',
-                value: storeCtx['tax_rate_standard'].toString(),
-              );
-            }
-            if (storeCtx['tax_rate_reduced'] != null) {
-              await storage.write(
-                key: 'TaxRateReduced',
-                value: storeCtx['tax_rate_reduced'].toString(),
-              );
-            }
-            if (storeCtx['store_mode'] != null) {
-              final val = storeCtx['store_mode'].toString();
-              await storage.write(key: 'StoreMode', value: val);
-              final modeLabel = val == 'restaurant'
-                  ? '飲食店'
-                  : val == 'retail'
-                  ? '小売店'
-                  : '標準';
-              _syncedSettings['お店の種類'] = modeLabel;
-            }
-          }
+          _syncedSettings.addAll(await ProvisioningApi.apply(provisioningData));
         } catch (e) {
           debugPrint('Provisioning fetch failed: $e');
           // 設定取得に失敗してもマスタ同期は続行する

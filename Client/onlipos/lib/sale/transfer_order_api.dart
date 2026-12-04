@@ -107,13 +107,17 @@ class TransferOrderApi {
     return json['id'] as int;
   }
 
-  /// ホスト機が転送注文を受け取る（サーバー上から削除され、アイテムが返却される）
+  /// ホスト機が転送注文を受け取る（「受け取り中」になり、会計が終わったら [complete] で消す）
   static Future<ClaimedTransferOrder> claimTransfer(int id) async {
     final response = await PosApiClient.send(
       'DELETE',
       '/api/v1/transfer_orders/$id',
+      query: const {'claim': '1'},
       timeout: _timeout,
     );
+    if (response.statusCode == 409) {
+      throw Exception('ほかの端末が受け取っています');
+    }
     if (response.statusCode != 200) {
       throw Exception('HTTP ${response.statusCode}');
     }
@@ -130,5 +134,21 @@ class TransferOrderApi {
           .map((e) => ScannedItem.fromJson(e as Map<String, dynamic>))
           .toList(),
     );
+  }
+
+  /// 受け取った転送の会計が終わった（サーバーから消す）。失敗しても会計には影響しない
+  static Future<void> complete(int id) =>
+      _post('/api/v1/transfer_orders/$id/complete');
+
+  /// 会計をやめた（ほかの端末が受け取れるように戻す）
+  static Future<void> release(int id) =>
+      _post('/api/v1/transfer_orders/$id/release');
+
+  static Future<void> _post(String path) async {
+    try {
+      await PosApiClient.send('POST', path, timeout: _timeout);
+    } catch (_) {
+      // 戻せなかった転送は、しばらくすると自動で一覧に戻る
+    }
   }
 }

@@ -26,6 +26,11 @@
           <%= f.select field.name, field_choices(field), { include_blank: field.options[:blank] } %>
         <% when :textarea %>
           <%= f.text_area field.name, opts %>
+        <% when :password %>
+          <%# 秘密の値は画面に出さない（空欄のまま保存すると今の値を残す） %>
+          <%= f.password_field field.name, opts.merge(value: "", autocomplete: "new-password") %>
+        <% when :secret_textarea %>
+          <%= f.text_area field.name, opts.merge(value: "", autocomplete: "off") %>
         <% when :number %>
           <%= f.number_field field.name, opts %>
         <% when :date %>

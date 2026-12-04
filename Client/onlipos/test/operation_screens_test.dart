@@ -161,6 +161,30 @@ void main() {
       });
     });
 
+    testWidgets('過不足があると警告し、数え直しを選べる', (tester) async {
+      flow.respond = (r) => switch (r.url.path.split('/').last) {
+        'cash_check_context' => {
+          'success': true,
+          'expected_amount': 10000,
+          'last_amount': 10000,
+        },
+        _ => null,
+      };
+      const view = CashCloseView(employeeId: 1, employeeName: '山田');
+      await flow.run(tester, view, (settle) async {
+        await tapPad(tester, '2');
+        await tester.tap(find.text('精算を確定する'));
+        await settle();
+        expect(find.text('過不足があります'), findsOneWidget);
+        expect(find.textContaining('¥10,000 多いです'), findsOneWidget);
+        await tester.tap(find.text('もう一度数える'));
+        await settle();
+        expect(find.text('過不足があります'), findsNothing);
+        expect(find.text('レジを精算しますか？'), findsNothing);
+        expect(flow.to('close_register'), isEmpty);
+      });
+    });
+
     testWidgets('途中回収はテンキーで金額を入れる', (tester) async {
       flow.respond = (r) => {'success': true};
       const view = CashPickupView(employeeId: 1, employeeName: '山田');

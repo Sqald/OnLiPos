@@ -95,6 +95,56 @@ class WifiNetwork {
   bool get secured => security.isNotEmpty && security != '--';
 }
 
+/// 802.1X（企業向けの Wi-Fi・有線の認証）のユーザー名とパスワード
+class EapCredentials {
+  const EapCredentials({
+    this.method = 'peap',
+    required this.identity,
+    required this.password,
+    this.anonymousIdentity = '',
+    this.domain = '',
+  });
+
+  factory EapCredentials.fromJson(Map<String, dynamic> json) => EapCredentials(
+    method: '${json['method'] ?? 'peap'}',
+    identity: '${json['identity'] ?? ''}',
+    password: '${json['password'] ?? ''}',
+    anonymousIdentity: '${json['anonymous_identity'] ?? ''}',
+    domain: '${json['domain'] ?? ''}',
+  );
+
+  /// peap（MSCHAPv2）/ ttls（PAP）
+  final String method;
+  final String identity;
+  final String password;
+  final String anonymousIdentity;
+
+  /// 入れると、OS の証明書でサーバーを確かめ、このドメインのサーバーにだけつなぐ
+  final String domain;
+
+  /// nmcli の 802-1x の設定
+  List<String> get arguments => [
+    '802-1x.eap',
+    method == 'ttls' ? 'ttls' : 'peap',
+    '802-1x.phase2-auth',
+    method == 'ttls' ? 'pap' : 'mschapv2',
+    '802-1x.identity',
+    identity,
+    '802-1x.password',
+    password,
+    if (anonymousIdentity.isNotEmpty) ...[
+      '802-1x.anonymous-identity',
+      anonymousIdentity,
+    ],
+    if (domain.isNotEmpty) ...[
+      '802-1x.system-ca-certs',
+      'yes',
+      '802-1x.domain-suffix-match',
+      domain,
+    ],
+  ];
+}
+
 class NetworkException implements Exception {
   const NetworkException(this.message);
   final String message;
@@ -135,6 +185,9 @@ class NetworkManagerClient {
         lower.contains('802-11-wireless-security.psk') ||
         lower.contains('invalid passphrase')) {
       return 'パスワードが違うか、短すぎます。';
+    }
+    if (lower.contains('802-1x') || lower.contains('eap')) {
+      return '802.1X の認証ができませんでした。ユーザー名・パスワード・方式を確かめてください。';
     }
     if (lower.contains('no network with ssid')) {
       return 'そのネットワークが見つかりません。電波の届く場所か確かめてください。';
@@ -270,6 +323,7 @@ class NetworkManagerClient {
     String password = '',
     bool hidden = false,
     String security = '',
+    EapCredentials? eap,
   }) async {
     await deleteWifiProfiles(ssid);
     final name = 'onliposos-wifi-$ssid';
@@ -285,7 +339,11 @@ class NetworkManagerClient {
       'connection.autoconnect',
       'yes',
       if (hidden) ...['802-11-wireless.hidden', 'yes'],
-      if (password.isNotEmpty) ...[
+      if (eap != null) ...[
+        'wifi-sec.key-mgmt',
+        'wpa-eap',
+        ...eap.arguments,
+      ] else if (password.isNotEmpty) ...[
         'wifi-sec.key-mgmt',
         keyManagement(security),
         'wifi-sec.psk',
@@ -332,27 +390,90 @@ class NetworkManagerClient {
     }
   }
 
+  /// 有線 LAN の 802.1X 認証を設定する（[eap] が null なら 802.1X をやめる）
+  Future<void> setWired8021x(NetworkDevice device, EapCredentials? eap) async {
+    if (eap == null && device.connection.isEmpty) return;
+    final connection = await _wiredConnection(device);
+    if (eap == null) {
+      final current = await _nmcli([
+        '-t',
+        '-g',
+        '802-1x.eap',
+        'connection',
+        'show',
+        connection,
+      ]);
+      if (current.trim().isEmpty) return;
+      await _nmcli(['connection', 'modify', connection, 'remove', '802-1x']);
+    } else {
+      await _nmcli(['connection', 'modify', connection, ...eap.arguments]);
+    }
+    if (device.state != 'unavailable') {
+      await _nmcli(['--wait', '30', 'connection', 'up', connection]);
+    }
+  }
+
+  /// VPN（WireGuard）の接続の名前。インターフェース名にもなる（15文字まで）
+  static const vpnName = 'onliposos-vpn';
+
+  /// WireGuard の設定（.conf の中身）で VPN をつなぐ。[config] が null なら VPN を消す
+  Future<void> setWireGuard(String? config) async {
+    final saved = await _nmcli(['-t', '-f', 'NAME', 'connection', 'show']);
+    if (saved.split('\n').any((line) => line.trim() == vpnName)) {
+      await _nmcli(['connection', 'delete', vpnName]);
+    }
+    if (config == null) return;
+    // nmcli はファイル名を接続の名前にする。鍵を含むので、自分だけが読める場所に置いてすぐ消す
+    final dir = await Directory.systemTemp.createTemp('onliposos-vpn');
+    final file = File('${dir.path}/$vpnName.conf');
+    try {
+      await file.writeAsString(config);
+      if (!Platform.isWindows) {
+        await Process.run('chmod', ['600', file.path]);
+      }
+      await _nmcli([
+        'connection',
+        'import',
+        'type',
+        'wireguard',
+        'file',
+        file.path,
+      ]);
+    } finally {
+      await dir.delete(recursive: true);
+    }
+    await _nmcli([
+      'connection',
+      'modify',
+      vpnName,
+      'connection.autoconnect',
+      'yes',
+    ]);
+    await _nmcli(['--wait', '30', 'connection', 'up', vpnName]);
+  }
+
+  /// VPN がつながっているか（設定がなければ null）
+  Future<bool?> vpnConnected() async {
+    final saved = await _nmcli(['-t', '-f', 'NAME', 'connection', 'show']);
+    if (!saved.split('\n').any((line) => line.trim() == vpnName)) return null;
+    final active = await _nmcli([
+      '-t',
+      '-f',
+      'NAME',
+      'connection',
+      'show',
+      '--active',
+    ]);
+    return active.split('\n').any((line) => line.trim() == vpnName);
+  }
+
   Future<void> disconnect(NetworkDevice device) async {
     await _nmcli(['device', 'disconnect', device.name]);
   }
 
   /// 有線の IP の設定（DHCP / 固定）を変えて、つなぎ直す
   Future<void> setWiredIp(NetworkDevice device, IpConfig config) async {
-    var connection = device.connection;
-    if (connection.isEmpty) {
-      // ケーブルを差したことがなく接続の設定がないときは作る
-      connection = 'onliposos-${device.name}';
-      await _nmcli([
-        'connection',
-        'add',
-        'type',
-        'ethernet',
-        'ifname',
-        device.name,
-        'con-name',
-        connection,
-      ]);
-    }
+    final connection = await _wiredConnection(device);
     await _nmcli([
       'connection',
       'modify',
@@ -381,6 +502,25 @@ class NetworkManagerClient {
     if (device.state != 'unavailable') {
       await _nmcli(['--wait', '30', 'connection', 'up', connection]);
     }
+  }
+}
+
+/// 有線の接続の設定の名前（ケーブルを差したことがなく設定がないときは作る）
+extension on NetworkManagerClient {
+  Future<String> _wiredConnection(NetworkDevice device) async {
+    if (device.connection.isNotEmpty) return device.connection;
+    final connection = 'onliposos-${device.name}';
+    await _nmcli([
+      'connection',
+      'add',
+      'type',
+      'ethernet',
+      'ifname',
+      device.name,
+      'con-name',
+      connection,
+    ]);
+    return connection;
   }
 }
 

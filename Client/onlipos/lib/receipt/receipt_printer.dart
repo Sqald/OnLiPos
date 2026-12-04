@@ -9,8 +9,10 @@ import 'dart:io';
 import 'package:charset_converter/charset_converter.dart';
 import 'package:flutter/foundation.dart';
 import 'package:onlipos/storage/secure_store.dart';
+import 'package:onlipos/ui/app_session.dart';
 import 'package:onlipos/receipt/receipt_document.dart';
 import 'package:onlipos/receipt/receipt_layout.dart';
+import 'package:onlipos/receipt/receipt_logo.dart';
 import 'package:onlipos/receipt/slips.dart';
 
 enum PrintResult {
@@ -64,8 +66,11 @@ class ReceiptPrinter {
     ReceiptDocument document, {
     bool reprint = false,
     bool drawer = false,
-  }) async =>
-      _print(ReceiptLayout.lines(document, reprint: reprint), drawer: drawer);
+  }) async => _print(
+    ReceiptLayout.lines(document, reprint: reprint),
+    drawer: drawer,
+    logo: true,
+  );
 
   static Future<PrintResult> printHoldSlip({
     required int holdNumber,
@@ -105,6 +110,7 @@ class ReceiptPrinter {
       receipt: receipt,
       reissue: reissue,
     ),
+    logo: true,
   );
 
   static Future<PrintResult> printRegisterReport(
@@ -113,10 +119,34 @@ class ReceiptPrinter {
     Slips.registerReport(storeName: await storeName(), report: report),
   );
 
+  /// [logo] を true にすると、お店のロゴ（設定で使うときだけ）を先頭に印字する
   static Future<PrintResult> _print(
     List<ReceiptLine> lines, {
     bool drawer = false,
-  }) async => _send([if (drawer) ...await _kick(), ...await encode(lines)]);
+    bool logo = false,
+  }) async => _send([
+    if (drawer) ...await _kick(),
+    ...await encode(
+      AppSession.instance.training ? trainingLines(lines) : lines,
+      logo: logo ? await ReceiptLogo.bytes() : null,
+    ),
+  ]);
+
+  /// 練習モードの印字は、最初と最後に「練習」と入れる
+  @visibleForTesting
+  static List<ReceiptLine> trainingLines(List<ReceiptLine> lines) => [
+    _trainingMark,
+    const ReceiptLine('売上には計上されません', align: 1),
+    ...lines,
+    _trainingMark,
+  ];
+
+  static const _trainingMark = ReceiptLine(
+    '＊＊ 練習 ＊＊',
+    align: 1,
+    bold: true,
+    size: 3,
+  );
 
   static Future<List<int>> _kick() async {
     final command = await _storage.read(key: 'DrawerKickCommand');
@@ -171,12 +201,16 @@ class ReceiptPrinter {
 
   /// 印字する行を ESC/POS のバイト列にする
   @visibleForTesting
-  static Future<List<int>> encode(List<ReceiptLine> lines) async {
+  static Future<List<int>> encode(
+    List<ReceiptLine> lines, {
+    List<int>? logo,
+  }) async {
     final bytes = <int>[
       0x1B, 0x40, // 初期化
       0x1B, 0x52, 0x08, // 国際文字: 日本
       0x1B, 0x74, 0x01, // 文字コード表: カタカナ
       0x1C, 0x43, 0x01, // 漢字コード: Shift_JIS
+      ...?logo,
     ];
     for (final line in lines) {
       if (line.qr != null) {

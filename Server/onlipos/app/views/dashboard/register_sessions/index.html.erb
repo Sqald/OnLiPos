@@ -1,5 +1,5 @@
 <%# ダッシュボード: レジ精算（Z） %>
-<%= page_header "レジ精算（Z）", lead: "レジを締めた記録です。過不足があるものは色を付けて表示します。" do %>
+<%= page_header "レジ精算の記録", lead: "レジを締めた記録です。過不足があるものは色を付けて表示します。" do %>
   <%= link_to dashboard_register_sessions_path(request.query_parameters.merge(format: :csv)), class: "btn btn-secondary", data: { turbo: false } do %><%= icon(:download, size: 18) %>CSVで出力<% end %>
 <% end %>
 <%= render layout: "dashboard/shared/filter", locals: { url: dashboard_register_sessions_path, stores: @stores } do |f| %>

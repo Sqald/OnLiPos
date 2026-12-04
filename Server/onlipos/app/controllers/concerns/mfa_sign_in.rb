@@ -57,6 +57,8 @@ module MfaSignIn
   # この画面での失敗が上限に達したらパスワード入力からやり直させる。戻り値: やり直しが必要なら true
   def record_mfa_failure(user)
     user.valid_for_authentication? { false }
+    Current.ip_address = request.remote_ip
+    AuditLog.record("sign_in_failed", target: user, account: user.account, actor: nil, details: { "段階" => "2段階認証", "理由" => "確認できない" })
     pending = session[:mfa_pending]
     pending["failures"] = pending["failures"].to_i + 1
     session[:mfa_pending] = pending

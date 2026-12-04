@@ -27,6 +27,18 @@ class Api::V1::ProductsController < Api::V1::BaseController
     send_data product.image.download, type: product.image.content_type, disposition: "inline"
   end
 
+  # GET /api/v1/products/receipt_logo — レシートの先頭に印字するロゴ（登録が無ければ仮のロゴ）。
+  # 端末は同期の settings にある receipt_logo_version が変わったときだけ取り直す
+  def receipt_logo
+    logo = @current_pos.store.user.logo
+    response.set_header("Cache-Control", "private, max-age=86400")
+    if logo.attached?
+      send_data logo.download, type: logo.content_type, disposition: "inline"
+    else
+      send_file Rails.root.join("app/assets/images/default_receipt_logo.png"), type: "image/png", disposition: "inline"
+    end
+  end
+
   # POST /api/v1/products/sync — 商品・セット商品カタログの差分同期。
   # last_updated_at/last_id を「しおり」としたカーソルページングで、
   # 更新のあった商品を updated_at 昇順に最大1000件ずつ返す（has_more で継続要否を通知）。
@@ -102,6 +114,7 @@ class Api::V1::ProductsController < Api::V1::BaseController
       last_id: next_id,
       products: response_products,
       bundles: response_bundles,
+      categories: categories_json,
       promotions: promotions_json,
       scheduled_changes: scheduled_changes_json,
       settings: settings_json
@@ -157,6 +170,13 @@ class Api::V1::ProductsController < Api::V1::BaseController
   end
 
   # 会計に必要な契約の設定
+  # カテゴリの階層（全件。数は多くないのでしおりなしで毎回送る）
+  def categories_json
+    @current_pos.store.user.product_categories.order(:display_order, :name).map do |c|
+      { id: c.id, name: c.name, parent_id: c.parent_id, display_order: c.display_order }
+    end
+  end
+
   def settings_json
     account = @current_pos.store.user
     {
@@ -164,7 +184,15 @@ class Api::V1::ProductsController < Api::V1::BaseController
       tax_rounding_method: account.tax_rounding_method,
       point_yen_per_point: account.point_yen_per_point,
       receipt_footer: account.receipt_footer,
-      digital_receipt_enabled: account.digital_receipt_enabled
+      digital_receipt_enabled: account.digital_receipt_enabled,
+      receipt_logo_enabled: account.receipt_logo_enabled,
+      receipt_logo_version: account.logo_version,
+      instore_barcode: {
+        enabled: account.instore_barcode_enabled,
+        prefixes: InstoreBarcode.prefixes(account.instore_barcode_prefixes),
+        item_digits: account.instore_barcode_item_digits,
+        price_tax_included: account.instore_price_tax_included
+      }
     }
   end
 

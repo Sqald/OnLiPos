@@ -18,6 +18,8 @@ class User < ApplicationRecord
   has_many :product_imports, dependent: :delete_all
   has_many :customers, dependent: :restrict_with_error
   has_many :coupons, dependent: :restrict_with_error
+  has_many :coupon_rules, dependent: :destroy
+  has_many :device_profiles, dependent: :destroy
   has_many :promotions, dependent: :destroy
   has_many :purchase_orders, dependent: :restrict_with_error
   has_many :suppliers, dependent: :destroy
@@ -79,7 +81,22 @@ class User < ApplicationRecord
 
   # 何円ごとに1ポイントを付与するか（0 = ポイントを使わない）。1ポイント = 1円
   validates :point_yen_per_point, numericality: { only_integer: true, in: 0..1_000_000 }
+  # ポイントを付ける金額の基準（税込 = 今までどおり / 税抜）
+  enum :point_basis, { tax_included: 0, tax_excluded: 1 }, prefix: :point_on
   validates :receipt_footer, length: { maximum: 200 }
+
+  # 量り売りの値付けラベル（価格を埋め込んだインストアコード）の読み方。InstoreBarcode を参照
+  validates :instore_barcode_item_digits, numericality: { only_integer: true, in: 3..7 }
+  validate :instore_barcode_layout_valid
+
+  # お店のロゴ（ダッシュボード左上とレシートの先頭に使う）。無いときは仮のロゴを使う
+  has_one_attached :logo
+  LOGO_TYPES = %w[image/png image/jpeg image/webp].freeze
+  LOGO_MAX_SIZE = 1.megabyte
+  validate :logo_must_be_acceptable
+
+  # 端末がロゴを取り直すかどうかを決める値（ロゴを変えると変わる。無いときは "default"）
+  def logo_version = logo.attached? ? logo.blob.checksum : "default"
 
   # バリデーション
   validates :last_name, :first_name, :user_type, presence: true
@@ -87,6 +104,22 @@ class User < ApplicationRecord
   validates :company_name, presence: true, if: :corporate?
   validates :company_name, absence: true, if: :individual?
   private
+
+  def instore_barcode_layout_valid
+    unless InstoreBarcode.valid_prefixes?(instore_barcode_prefixes)
+      return errors.add(:instore_barcode_prefixes, "は 02,20-29 のように数字とハイフン・カンマで指定してください")
+    end
+
+    shortest_price = 12 - InstoreBarcode.prefixes(instore_barcode_prefixes).map(&:length).max - instore_barcode_item_digits.to_i
+    errors.add(:instore_barcode_item_digits, "が長すぎます（価格に3桁以上残してください）") if shortest_price < 3
+  end
+
+  def logo_must_be_acceptable
+    return unless logo.attached? && attachment_changes["logo"]
+
+    errors.add(:logo, "は PNG / JPEG / WebP を指定してください") unless LOGO_TYPES.include?(logo.content_type)
+    errors.add(:logo, "は1MB以内にしてください") if logo.byte_size > LOGO_MAX_SIZE
+  end
 
   def role_matches_ownership
     errors.add(:role, "が不正です") if member? == role_owner?

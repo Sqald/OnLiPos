@@ -3,6 +3,8 @@ class Store < ApplicationRecord
   include Auditable
   # アソシエーション
   belongs_to :user
+  # 端末の一括設定（OnLiPosOS の Wi-Fi・VPN など）。この店舗の端末すべてに配る
+  belongs_to :device_profile, optional: true
   # 売上・返品は「どこで売れたか」の記録（帳簿）なので、店舗削除で一緒に消さない。
   # 履歴がある店舗は削除できない（他の dependent より先に判定させるため先頭で宣言する）
   has_many :sales, dependent: :restrict_with_error
