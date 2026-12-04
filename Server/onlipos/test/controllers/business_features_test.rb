@@ -505,13 +505,13 @@ class BusinessFeaturesTest < ActionDispatch::IntegrationTest
   # ── 店舗運営 ──
   test "転送・卓・保留のカートは端末の形式のまま受け渡せる" do
     item = { product: { id: @food.id, name: "弁当" }, quantity: 2, override_price: nil, weight_grams: 500 }
-    post "/api/v1/transfer_orders", params: { transfer_order: { operator_name: "a", operator_id: 1, total_amount: 1, items: [ item ] } }, headers: @auth, as: :json
+    post "/api/v1/transfer_orders", params: { transfer_order: { operator_name: "a", operator_id: @emp.id, total_amount: 1, items: [ item ] } }, headers: @auth, as: :json
     assert_response :created
     delete "/api/v1/transfer_orders/#{response.parsed_body["id"]}", headers: @auth
     assert_equal [ @food.id, 500 ], response.parsed_body["transfer_order"]["items"].first.then { |i| [ i["product"]["id"], i["weight_grams"] ] }
 
     # 新しいホスト機は「受け取り中」にして残し、会計が終わったら消す。やめたら一覧に戻す
-    post "/api/v1/transfer_orders", params: { transfer_order: { operator_name: "a", operator_id: 1, total_amount: 1, items: [ item ] } }, headers: @auth, as: :json
+    post "/api/v1/transfer_orders", params: { transfer_order: { operator_name: "a", operator_id: @emp.id, total_amount: 1, items: [ item ] } }, headers: @auth, as: :json
     id = response.parsed_body["id"]
     delete "/api/v1/transfer_orders/#{id}?claim=1", headers: @auth
     assert_response :ok
@@ -538,6 +538,23 @@ class BusinessFeaturesTest < ActionDispatch::IntegrationTest
     assert_equal 1, response.parsed_body["items"].size
     delete "/api/v1/hold_orders/#{number}", headers: @auth
     assert_response :not_found
+  end
+
+  test "転送はこの端末でPIN認証した担当者だけが送れ、名前はサーバーの値になる" do
+    item = { product: { id: @food.id, name: "弁当" }, quantity: 1, override_price: nil }
+    body = { transfer_order: { operator_name: "偽名", operator_id: @emp.id, total_amount: 1, items: [ item ] } }
+    AutoOperatorApproval.enabled = false
+    post "/api/v1/transfer_orders", params: body, headers: @auth, as: :json
+    assert_response :forbidden, "認証なしは送れない"
+    _, token = OperatorApproval.issue!(employee: @emp2, pos_token: @pos)
+    post "/api/v1/transfer_orders", params: body, headers: @auth.merge("X-Operator-Approval" => token), as: :json
+    assert_response :forbidden, "別の担当者の認証では送れない"
+    _, token = OperatorApproval.issue!(employee: @emp, pos_token: @pos)
+    post "/api/v1/transfer_orders", params: body, headers: @auth.merge("X-Operator-Approval" => token), as: :json
+    assert_response :created
+    assert_equal "E1", TransferOrder.last.operator_name
+  ensure
+    AutoOperatorApproval.enabled = true
   end
 
   test "セルフ注文は卓の注文と厨房に届き、金額はサーバーで決まる" do

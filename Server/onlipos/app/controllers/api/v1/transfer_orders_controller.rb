@@ -1,6 +1,8 @@
 # ホスト・クライアントモード用API。クライアント機のカート内容をホスト機へ転送し、
 # ホスト機がそれを取得（destroy）して会計処理を引き継ぐ。
 class Api::V1::TransferOrdersController < Api::V1::BaseController
+  include EmployeePermissionAuthorizable
+
   # 受け取ったまま会計されない転送は、この時間がたつと一覧に戻す
   CLAIM_TIMEOUT = 30.minutes
   # 受け取られない転送は、この時間がたつと消す
@@ -29,8 +31,13 @@ class Api::V1::TransferOrdersController < Api::V1::BaseController
 
   # POST /api/v1/transfer_orders
   # クライアント機がカート内容をサーバーに転送する
+  # 担当者は申告ではなく、この端末でPIN認証した従業員だけを受け付け、名前はサーバーの従業員情報を使う
   def create
-    transfer = @current_pos.store.transfer_orders.build(transfer_params)
+    employee = require_store_employee!(params.dig(:transfer_order, :operator_id))
+    return unless employee
+    return render_approval_required("sale") unless operator_logged_in?(employee)
+
+    transfer = @current_pos.store.transfer_orders.build(transfer_params.merge(operator_name: employee.name, operator_id: employee.id))
     transfer.items = cart_items(params.dig(:transfer_order, :items))
 
     if transfer.save

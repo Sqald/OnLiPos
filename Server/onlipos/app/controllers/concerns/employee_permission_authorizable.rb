@@ -106,6 +106,13 @@ module EmployeePermissionAuthorizable
     presented_approvals.any? { |a| a.employee_id == employee.id && a.covers?(permission_key) }
   end
 
+  # この端末で、その従業員がPIN認証済み（権限は問わない）か。販売など権限のない操作の担当者確認に使う
+  def operator_logged_in?(employee)
+    return true if EmployeePermissionAuthorizable.legacy_operator_auth_allowed?
+
+    presented_approvals.any? { |a| a.employee_id == employee.id }
+  end
+
   # 指定権限の承認を持ち、今も権限・店舗アクセスがある担当者（値引き承認など、操作者と承認者が別の場合に使う）
   def approved_employee_for(permission_key)
     presented_approvals.map { |a| a.employee if a.covers?(permission_key) }.compact.find do |employee|
