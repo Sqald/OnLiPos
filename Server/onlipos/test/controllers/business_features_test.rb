@@ -9,7 +9,7 @@ class BusinessFeaturesTest < ActionDispatch::IntegrationTest
 
   setup do
     @user = User.create!(login_name: "bizowner", email: "biz@example.com", password: "Password1!", password_confirmation: "Password1!",
-                         first_name: "a", last_name: "b", user_type: :individual, terms_of_service: "1", confirmed_at: Time.current)
+                         first_name: "a", last_name: "b", user_type: :individual, confirmed_at: Time.current)
     @store = @user.stores.create!(name: "S1", ascii_name: "storeone")
     @pos = @store.pos_tokens.create!(name: "P1", ascii_name: "pos1", password: "x", password_confirmation: "x")
     @emp = @user.employees.create!(code: "E1", name: "E1", pin: "1234")
@@ -194,7 +194,7 @@ class BusinessFeaturesTest < ActionDispatch::IntegrationTest
     get dashboard_product_categories_path, headers: BROWSER
     assert_match "食品 &gt; 精肉 &gt; 豚肉", response.body
     other = User.create!(login_name: "othercat", email: "oc@example.com", password: "Password1!", password_confirmation: "Password1!",
-                         first_name: "a", last_name: "b", user_type: :individual, terms_of_service: "1", confirmed_at: Time.current)
+                         first_name: "a", last_name: "b", user_type: :individual, confirmed_at: Time.current)
     foreign = other.product_categories.create!(name: "他社")
     patch dashboard_product_category_path(meat), params: { product_category: { parent_id: foreign.id } }
     assert_nil meat.reload.parent_id
@@ -689,7 +689,7 @@ class BusinessFeaturesTest < ActionDispatch::IntegrationTest
       assert_response :ok, path
     end
 
-    other = User.create!(login_name: "otherbiz", email: "o@example.com", password: "Password1!", password_confirmation: "Password1!", first_name: "a", last_name: "b", user_type: :individual, terms_of_service: "1", confirmed_at: Time.current)
+    other = User.create!(login_name: "otherbiz", email: "o@example.com", password: "Password1!", password_confirmation: "Password1!", first_name: "a", last_name: "b", user_type: :individual, confirmed_at: Time.current)
     other_category = other.product_categories.create!(name: "他社")
     post dashboard_promotions_path, params: { promotion: { name: "x", kind: "time_sale", percent_off: 10, product_category_id: other_category.id } }
     assert_response :unprocessable_entity
