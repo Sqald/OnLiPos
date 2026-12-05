@@ -298,7 +298,17 @@ void main() {
       await tester.pump();
     }
 
-    for (final size in const [Size(1280, 800), Size(760, 400)]) {
+    testWidgets('小さい画面でもはみ出さない', (tester) async {
+      fake.current = '1.9.0';
+      fake.previous = '1.8.0';
+      fake.bad = ['1.9.1'];
+      await open(tester, const Size(760, 400));
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(find.text('前の版に戻す'), 100);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final size in const [Size(1280, 800), Size(1024, 600)]) {
       testWidgets('更新を確認して、更新し、立ち上げ直す（$size）', (tester) async {
         await open(tester, size);
         await tester.scrollUntilVisible(find.text('更新を確認する'), 100);
