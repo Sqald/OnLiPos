@@ -301,6 +301,7 @@ void main() {
     for (final size in const [Size(1280, 800), Size(760, 400)]) {
       testWidgets('更新を確認して、更新し、立ち上げ直す（$size）', (tester) async {
         await open(tester, size);
+        await tester.scrollUntilVisible(find.text('更新を確認する'), 100);
         await tester.tap(find.text('更新を確認する'));
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(find.text('ダウンロードして更新'), 100);
