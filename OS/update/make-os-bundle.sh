@@ -40,6 +40,7 @@ EOF
 chmod 644 "$work/stage/etc/onliposos-release"
 
 mkdir -p "$out"
+out=$(cd "$out" && pwd) # 下で cd するので、相対パスで渡されても動くように
 bundle="$out/onliposos-os_${version}.tar.zst"
 ( cd "$work/stage" && tar --zstd --owner=0 --group=0 --numeric-owner --sort=name --mtime=@0 -cf "$bundle" etc usr )
 openssl pkeyutl -sign -inkey "$key" -rawin -in "$bundle" | base64 -w0 >"$bundle.sig"

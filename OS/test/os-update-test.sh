@@ -39,6 +39,9 @@ openssl pkey -in "$tmp/key.pem" -pubout -out "$tmp/pub.pem"
 # 配る側の本物のスクリプトで 1.1.0 の一式を作る
 "$here/../update/make-os-bundle.sh" --out "$tmp/b110" --key "$tmp/key.pem" --version 1.1.0 >/dev/null
 B="$tmp/b110/onliposos-os_1.1.0.tar.zst"
+# リリースの CI は --out を相対パスで渡す
+( cd "$tmp" && "$here/../update/make-os-bundle.sh" --out rel --key key.pem --version 1.1.0 >/dev/null )
+check "出力先を相対パスで渡しても作られる" 1 "$([ -s "$tmp/rel/onliposos-os_1.1.0.tar.zst.sig" ] && echo 1 || echo 0)"
 check "一式が作られる" 1 "$([ -s "$B" ] && [ -s "$B.sig" ] && echo 1 || echo 0)"
 check "sudoers・Live の印・hosts は入らない" 0 "$(tar --zstd -tf "$B" | grep -cE 'sudoers|etc/onliposos/live|etc/hosts|etc/hostname')"
 check "版のファイルが入る" 1 "$(tar --zstd -tf "$B" | grep -c '^etc/onliposos-release$')"
