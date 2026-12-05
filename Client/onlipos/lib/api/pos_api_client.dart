@@ -21,7 +21,7 @@ class PosApiClient {
   /// サーバーは MIN_APP_VERSION より古い端末を拒否できる
   static const appVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '1.4.0',
+    defaultValue: '1.5.0',
   );
 
   static const noUrlMessage = '接続先URLが設定されていません';

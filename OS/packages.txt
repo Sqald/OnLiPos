@@ -91,3 +91,6 @@ netbase
 libgtk-3-0t64
 libsecret-1-0
 libsqlite3-0
+
+# OS の更新の署名（Ed25519）を確かめる（onliposos-os-update）
+openssl

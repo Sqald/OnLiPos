@@ -36,6 +36,18 @@ OS/update/gen-key.sh ~/onlipos-update-key.pem     # 手元で。リポジトリ�
 新しい Client が新しい OS を必要とするとき（ライブラリを足したなど）は、`OS/update/client-min-os.txt` に OS の版を 1 行書く。
 端末が古い OS のときは「先に OS を新しくしてください」と出して、取り込まない。
 
+## 配るたび: OS 自体の更新
+
+`onliposos-v<版>` のタグ（ISO のリリース。`OS/VERSION` と同じ版）を push すると、`.github/workflows/onliposos-release.yml` が
+ISO と一緒に OS の更新の一式（`onliposos-os_<版>.tar.zst` と `.sig`）も作って署名し、案内（`onliposos-update`）を置き直す。
+Client の項目は、いま配っている案内から引き継ぐ（Client の更新のときも、OS の項目を引き継ぐ）。
+署名の鍵（Secrets）がなければ、ISO だけを配る（警告が出る）。
+
+- 一式の中身は、`OS/rootfs` のうち `onliposos-os-update` の `ALLOWED` に当たるファイルだけ（`make-os-bundle.sh` が選ぶ）。
+  増やすときは、`ALLOWED` と `OS/test/os-update-test.sh` を一緒に直す
+- **sudoers・passwd・ホスト名など、触ってはいけないものは、更新では変えられない**（変えたいときは、新しい ISO で入れ直す）
+- 古い版（この機能が入る前）の ISO には `onliposos-os-update` がないので、OS の更新は使えない
+
 ## 自分のサーバーから配る
 
 案内（`update-manifest.json` と `.sig`）と .deb を https で置き、端末の `/etc/onliposos/update-url` の 1 行目に案内の URL を書く
@@ -46,4 +58,5 @@ OS/update/gen-key.sh ~/onlipos-update-key.pem     # 手元で。リポジトリ�
 ```bash
 OS/test/update-sign-test.sh       # 署名・検証
 OS/test/client-select-test.sh     # 起動する Client の選び方・異常終了の扱い
+OS/test/os-update-test.sh         # OS の更新（署名・許す場所・版・戻す・起動の見守り）
 ```

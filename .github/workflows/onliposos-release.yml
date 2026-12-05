@@ -50,13 +50,50 @@ jobs:
       - name: Fetch the source packages (Debian 13)
         run: OS/release/fetch-sources-into.sh out
 
+      # 端末の「設定 > ソフトウェアの更新」で入れられる、OS 自体（設定・スクリプト）の更新の一式。
+      # 署名の鍵（Secrets の ONLIPOS_UPDATE_SIGNING_KEY）がなければ、ISO だけを配る（OS/update/README.md）
+      - name: Build and sign the OS update bundle
+        id: osbundle
+        env:
+          SIGNING_KEY: ${{ secrets.ONLIPOS_UPDATE_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=${GITHUB_REF_NAME#onliposos-v}
+          code=0
+          OS/update/ci-key.sh "$RUNNER_TEMP/update-key.pem" || code=$?
+          if [ "$code" = 3 ]; then echo "::warning::署名の鍵がないので、OS の更新の一式は作りません"; exit 0; fi
+          [ "$code" = 0 ] || exit "$code"
+          mkdir -p update
+          OS/update/make-os-bundle.sh --out update --key "$RUNNER_TEMP/update-key.pem" --version "$version"
+          # Client の項目は、いま配っている案内から引き継ぐ
+          gh release download onliposos-update -p update-manifest.json -D prev 2>/dev/null || true
+          merge=()
+          [ ! -f prev/update-manifest.json ] || merge=(--merge-from prev/update-manifest.json)
+          OS/update/make-manifest.sh --out update --key "$RUNNER_TEMP/update-key.pem" \
+            --os-bundle "update/onliposos-os_${version}.tar.zst" --os-version "$version" \
+            --os-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/onliposos-os_${version}.tar.zst" \
+            --os-notes "OnLiPosOS $version" "${merge[@]}"
+          rm -f "$RUNNER_TEMP/update-key.pem"
+          echo "built=1" >> "$GITHUB_OUTPUT"
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          BUNDLE_BUILT: ${{ steps.osbundle.outputs.built }}
         run: |
           tag=${GITHUB_REF_NAME}
           version=${tag#onliposos-v}
           client=$(awk '$1 == "onlipos-client" { print $2; exit }' out/onliposos-*-amd64.packages.txt)
           sed -e "s/@VERSION@/$version/g" -e "s/@CLIENT_VERSION@/${client%%+*}/g" OS/release/notes.md > notes.md
-          gh release create "$tag" --title "OnLiPosOS $version" --notes-file notes.md out/*
+          assets=(out/*)
+          [ "$BUNDLE_BUILT" != 1 ] || assets+=("update/onliposos-os_${version}.tar.zst" "update/onliposos-os_${version}.tar.zst.sig")
+          gh release create "$tag" --title "OnLiPosOS $version" --notes-file notes.md "${assets[@]}"
+          # 端末が見に来る最新の案内（プレリリースにして、GitHub の「最新のリリース」にはしない）
+          if [ "$BUNDLE_BUILT" = 1 ]; then
+            gh release view onliposos-update >/dev/null 2>&1 || gh release create onliposos-update --prerelease \
+              --title "OnLiPosOS update channel" \
+              --notes "端末が自動で見に来る、最新の更新の案内（署名つき）です。直接使うものではありません。"
+            gh release upload onliposos-update update/update-manifest.json update/update-manifest.json.sig --clobber
+          fi

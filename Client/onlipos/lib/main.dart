@@ -9,6 +9,7 @@ import 'package:onlipos/startup/desktop_window.dart';
 import 'package:onlipos/customer_display/local_customer_display.dart';
 import 'package:onlipos/os/installer_view.dart';
 import 'package:onlipos/os/onliposos.dart';
+import 'package:onlipos/os/update/os_updater.dart';
 import 'package:onlipos/login/login_top_view.dart';
 import 'package:onlipos/setup/setup_view.dart';
 import 'package:onlipos/ui/app_theme.dart';
@@ -16,6 +17,7 @@ import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/ime_control.dart';
 import 'package:onlipos/ui/status_footer.dart';
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -112,7 +114,11 @@ class _MyAppState extends State<MyApp> {
     // OnLiPosOS では画面管理（sway）が窓を全画面にして画面に割り当てる。
     // アプリから大きさを変えると画面の左上に小さく寄ってしまうので、何もしない
     if (OnLiPosOS.isRunning) {
-      if (!OnLiPosOS.isInstaller) await LocalCustomerDisplay.startIfEnabled();
+      if (!OnLiPosOS.isInstaller) {
+        // OS の更新を取り込んだあとの最初の起動なら、立ち上がれたことを伝える（伝えないと更新は取り消される）
+        if (OnLiPosOS.canUpdateOs) unawaited(OsUpdater.confirmWhenStarted());
+        await LocalCustomerDisplay.startIfEnabled();
+      }
     } else if (!kIsWeb &&
         (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
       // 最初の描画のあと（窓ができてから）に、大きさを決めて全画面にする

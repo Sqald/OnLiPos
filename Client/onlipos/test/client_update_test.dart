@@ -2,6 +2,7 @@
 // 実物の .deb と、OS/update の署名用スクリプト（openssl）を使うので、dpkg-deb と openssl が無い環境では飛ばす
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -9,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/os/onliposos.dart';
 import 'package:onlipos/os/update/client_updater.dart';
+import 'package:onlipos/os/update/os_updater.dart';
 import 'package:onlipos/os/update/update_manifest.dart';
 import 'package:onlipos/os/update/update_view.dart';
 import 'package:onlipos/ui/app_theme.dart';
@@ -267,13 +269,170 @@ void main() {
     }, skip: skip);
   });
 
+  group('OS の更新（取り込み）', () {
+    /// OS の更新の一式（中身は何でもよい。Client は SHA-256 を確かめて root のスクリプトへ渡すだけ）
+    Map<String, List<int>> osServed() {
+      final bundle = File(
+        '${_work.path}/os-bundle-${DateTime.now().microsecondsSinceEpoch}.tar.zst',
+      )..writeAsBytesSync(List.generate(5000, (i) => i % 251));
+      final out = '${_work.path}/om-${DateTime.now().microsecondsSinceEpoch}';
+      final r = Process.runSync('bash', [
+        '$_scripts/make-manifest.sh',
+        '--out',
+        out,
+        '--key',
+        _key,
+        '--os-bundle',
+        bundle.path,
+        '--os-version',
+        '1.1.0',
+        '--os-url',
+        'https://example.com/os.tar.zst',
+        '--os-notes',
+        '起動の設定を改善',
+      ]);
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+      return {
+        'm': File('$out/update-manifest.json').readAsBytesSync(),
+        's': File('$out/update-manifest.json.sig').readAsBytesSync(),
+        'bundle': bundle.readAsBytesSync(),
+        'sig': utf8.encode('c2ln'), // 署名の中身は root 側が確かめる
+      };
+    }
+
+    OsUpdater osUpdater(
+      Map<String, List<int>> served,
+      Directory dir,
+      Runner run, {
+      String current = '1.0.0',
+    }) {
+      final client = MockClient.streaming((req, _) async {
+        final path = req.url.path;
+        final body = path.endsWith('update-manifest.json')
+            ? served['m']
+            : path.endsWith('update-manifest.json.sig')
+            ? served['s']
+            : path.endsWith('os.tar.zst.sig')
+            ? served['sig']
+            : path.endsWith('os.tar.zst')
+            ? served['bundle']
+            : null;
+        if (body == null) return http.StreamedResponse(Stream.value([]), 404);
+        return http.StreamedResponse(Stream.value(body), 200);
+      });
+      return OsUpdater(
+        currentVersion: current,
+        httpClient: client,
+        workDir: Directory('${dir.path}/os-update'),
+        stateDir: dir,
+        publicKey: _pub,
+        manifestUrl: Uri.parse('https://example.com/update-manifest.json'),
+        run: run,
+      );
+    }
+
+    test('新しい版を見つけ、署名と一式を root のスクリプトへ決まった形で渡す', () async {
+      final calls = <List<String>>[];
+      Uint8List? seenBundle;
+      String? seenSig;
+      final dir = _app('os1');
+      final u = osUpdater(osServed(), dir, (exe, args) async {
+        calls.add([exe, ...args]);
+        if (args.contains('apply')) {
+          // 渡した時点では、ファイルが置かれている
+          seenBundle = File(args[args.length - 2]).readAsBytesSync();
+          seenSig = File(args.last).readAsStringSync();
+        }
+        return ProcessResult(0, 0, 'OK 1.1.0\n', '');
+      });
+      final check = await u.check();
+      expect(check.status, UpdateStatus.available);
+      expect(check.asset!.version, '1.1.0');
+      await u.install(check);
+      final apply = calls.single;
+      expect(apply.take(3).toList(), ['sudo', '-n', OsUpdater.helper]);
+      expect(apply[3], 'apply');
+      expect(apply[4], '${dir.path}/os-update/bundle.tar.zst');
+      expect(apply[5], '${dir.path}/os-update/bundle.tar.zst.sig');
+      expect(seenBundle!.length, 5000);
+      expect(seenSig, 'c2ln');
+      expect(
+        Directory('${dir.path}/os-update').existsSync(),
+        isFalse,
+        reason: '終わったら消す',
+      );
+    }, skip: skip);
+
+    test('同じ版・古い版は更新なし。root のスクリプトが断ったら理由を出す', () async {
+      final served = osServed();
+      var u = osUpdater(
+        served,
+        _app('os2'),
+        (e, a) async => ProcessResult(0, 0, '', ''),
+        current: '1.1.0',
+      );
+      expect((await u.check()).status, UpdateStatus.upToDate);
+
+      u = osUpdater(
+        served,
+        _app('os3'),
+        (e, a) async => ProcessResult(0, 1, '', 'ERROR 署名が合いません。取り込みません\n'),
+      );
+      final check = await u.check();
+      await expectLater(u.install(check), _rejects('署名が合いません'));
+      expect(Directory('${_app('os3').path}/os-update').existsSync(), isFalse);
+    }, skip: skip);
+
+    test('一式が案内の SHA-256 と違えば、root へ渡さない', () async {
+      final served = osServed();
+      served['bundle'] = [...served['bundle']!.sublist(1), 0];
+      var called = false;
+      final u = osUpdater(served, _app('os4'), (e, a) async {
+        called = true;
+        return ProcessResult(0, 0, '', '');
+      });
+      await expectLater(u.install(await u.check()), _rejects('案内と合いません'));
+      expect(called, isFalse);
+    }, skip: skip);
+
+    test('状態の読み取りと、起動の確認の呼び出し', () async {
+      final state = OsUpdateState.parse(
+        'version=1.1.0\npending=yes\nrollback=yes\nrollback_from=1.0.0\nlast_result=applied\n',
+      );
+      expect(
+        [state.version, state.pending, state.canRollback, state.rollbackFrom],
+        ['1.1.0', true, true, '1.0.0'],
+      );
+      final calls = <List<String>>[];
+      await OsUpdater.confirmWhenStarted(
+        after: Duration.zero,
+        run: (e, a) async {
+          calls.add([e, ...a]);
+          return ProcessResult(0, 0, '', '');
+        },
+      );
+      expect(calls.single, ['sudo', '-n', OsUpdater.helper, 'confirm']);
+      // 仕組みがない OS（sudo がない）でも例外にしない
+      await OsUpdater.confirmWhenStarted(
+        after: Duration.zero,
+        run: (e, a) async => throw const ProcessException('sudo', []),
+      );
+    });
+  });
+
   group('画面', () {
     late _FakeUpdater fake;
+    late _FakeOs fakeOs;
     var restarted = 0;
+    var rebooted = 0;
 
     setUp(() {
       fake = _FakeUpdater();
+      fakeOs = _FakeOs();
       restarted = 0;
+      rebooted = 0;
+      UpdateView.osUpdaterFactory = () => fakeOs;
+      UpdateView.reboot = () => rebooted++;
       OnLiPosOS.runningOverride = true;
       OnLiPosOS.modeOverride = 'installed';
       UpdateView.updaterFactory = () => fake;
@@ -366,6 +525,68 @@ void main() {
       expect(find.text('更新を確認する'), findsNothing);
     });
 
+    testWidgets('OS の更新を確認して取り込み、再起動する', (tester) async {
+      await open(tester, const Size(1280, 800));
+      await tester.scrollUntilVisible(find.text('更新を確認する'), 100);
+      await tester.tap(find.text('更新を確認する'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('OS を更新する'), 100);
+      expect(find.textContaining('OS の新しい版 1.1.0 があります'), findsOneWidget);
+      await tester.tap(find.text('OS を更新する'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('更新して再起動する'));
+      await tester.pumpAndSettle();
+      expect(fakeOs.installed, ['1.1.0']);
+      expect(find.text('再起動します'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(rebooted, 1);
+    });
+
+    testWidgets('OS の更新の確認待ちの間は続けて更新できない／戻せる', (tester) async {
+      fakeOs.stateValue = const OsUpdateState(
+        version: '1.1.0',
+        pending: true,
+        canRollback: true,
+        rollbackFrom: '1.0.0',
+      );
+      await open(tester, const Size(1280, 800));
+      await tester.pump();
+      await tester.scrollUntilVisible(find.textContaining('起動を確かめています'), 100);
+      expect(
+        find.textContaining('OS を 1.0.0 に戻す'),
+        findsNothing,
+        reason: '確認待ちの間は戻すボタンを出さない',
+      );
+    });
+
+    testWidgets('取り込み済みの OS は、前の版に戻せる', (tester) async {
+      fakeOs.stateValue = const OsUpdateState(
+        version: '1.1.0',
+        pending: false,
+        canRollback: true,
+        rollbackFrom: '1.0.0',
+      );
+      await open(tester, const Size(1280, 800));
+      await tester.pump();
+      await tester.scrollUntilVisible(find.text('OS を 1.0.0 に戻す'), 100);
+      await tester.tap(find.text('OS を 1.0.0 に戻す'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('戻して再起動する'));
+      await tester.pumpAndSettle();
+      expect(fakeOs.rolledBack, 1);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(rebooted, 1);
+    });
+
+    testWidgets('OS の更新の仕組みがない（古い）OS では、OS の欄を出さない', (tester) async {
+      fakeOs.stateValue = null;
+      await open(tester, const Size(1280, 800));
+      await tester.pump();
+      expect(find.text('OS の更新'), findsNothing);
+    });
+
     testWidgets('起動に失敗して使わなくなった版を知らせる', (tester) async {
       fake.bad = ['1.9.0'];
       await open(tester, const Size(1280, 800));
@@ -425,4 +646,55 @@ class _FakeUpdater extends ClientUpdater {
 
   @override
   Future<void> rollback() async => rolledBack++;
+}
+
+/// root のスクリプトも通信も使わず、OS の更新の画面の動きだけを確かめるための更新係
+class _FakeOs extends OsUpdater {
+  _FakeOs() : super(currentVersion: '1.0.0');
+
+  OsUpdateState? stateValue = const OsUpdateState(
+    version: '1.0.0',
+    pending: false,
+    canRollback: false,
+  );
+  final installed = <String>[];
+  int rolledBack = 0;
+
+  static final _asset = ReleaseAsset(
+    version: '1.1.0',
+    url: Uri.parse('https://example.com/os.tar.zst'),
+    sha256: 'b' * 64,
+    size: 2 * 1024 * 1024,
+    notes: '起動の設定を改善',
+  );
+
+  @override
+  Future<OsUpdateCheck> check() async => OsUpdateCheck(
+    UpdateStatus.available,
+    UpdateManifest(
+      issuedAt: DateTime.utc(2026, 12, 5),
+      channel: 'stable',
+      os: _asset,
+    ),
+    _asset,
+  );
+
+  @override
+  Future<void> install(
+    OsUpdateCheck check, {
+    void Function(int received, int total)? onProgress,
+  }) async {
+    installed.add(check.asset!.version);
+    onProgress?.call(1, 1);
+  }
+
+  @override
+  Future<void> rollback() async => rolledBack++;
+
+  @override
+  Future<OsUpdateState> state() async {
+    final v = stateValue;
+    if (v == null) throw const UpdateException('仕組みがありません');
+    return v;
+  }
 }

@@ -48,7 +48,7 @@ apt-get update -q
 apt-get install -y -q --no-install-recommends \
   mmdebstrap ca-certificates squashfs-tools xorriso mtools dosfstools \
   grub-common grub-pc-bin grub-efi-amd64-bin grub-efi-amd64-signed shim-signed shim-helpers-amd64-signed \
-  fonts-dejavu-core python3-fonttools
+  fonts-dejavu-core python3-fonttools openssl
 endstep
 
 ROOTFS="$WORK/rootfs"
@@ -89,7 +89,19 @@ endstep
 step "OnLiPosOS の設定を入れる"
 # 持ち主は root にする（sudo・polkit は root 以外が持つ設定ファイルを読まない）
 cp -r --preserve=mode,timestamps "$HERE/rootfs/." "$ROOTFS/"
-chmod 0440 "$ROOTFS/etc/sudoers.d/onliposos-live"
+chmod 0440 "$ROOTFS/etc/sudoers.d/onliposos-live" "$ROOTFS/etc/sudoers.d/onliposos-os-update"
+chmod 0755 "$ROOTFS/usr/sbin/onliposos-os-update"
+# OS の更新の署名を確かめる公開鍵（OS/update/update-public-key.txt は Ed25519 の生の 32 バイトを base64 にしたもの）。
+# 空のときは空のファイルを置き、onliposos-os-update は更新を断る
+pub=$(tr -d '[:space:]' <"$HERE/update/update-public-key.txt")
+mkdir -p "$ROOTFS/usr/share/onliposos"
+if [ -n "$pub" ]; then
+  { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; printf '%s' "$pub" | base64 -d; } \
+    | openssl pkey -pubin -inform DER -out "$ROOTFS/usr/share/onliposos/update-key.pem"
+else
+  : >"$ROOTFS/usr/share/onliposos/update-key.pem"
+fi
+chmod 0644 "$ROOTFS/usr/share/onliposos/update-key.pem"
 in_root visudo -cq
 cat >"$ROOTFS/etc/onliposos-release" <<EOF
 NAME="OnLiPosOS"
@@ -118,7 +130,7 @@ XKBLAYOUT="jp"
 XKBVARIANT=""
 XKBOPTIONS=""
 EOF
-in_root systemctl enable onliposos-kiosk.service onliposos-firstboot.service onliposos-debug-log.service onliposos-debug-kmsg.service onliposos-persist-setup.service NetworkManager.service nftables.service systemd-timesyncd.service
+in_root systemctl enable onliposos-kiosk.service onliposos-firstboot.service onliposos-debug-log.service onliposos-debug-kmsg.service onliposos-persist-setup.service onliposos-os-update-guard.service NetworkManager.service nftables.service systemd-timesyncd.service
 in_root systemctl set-default graphical.target
 in_root systemctl mask getty@tty1.service autovt@.service
 in_root plymouth-set-default-theme onliposos
