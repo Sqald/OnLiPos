@@ -21,7 +21,7 @@ class UpdateException implements Exception {
 class UpdateKeys {
   /// 公式の更新の署名の公開鍵（Ed25519 の生の 32 バイトを base64 にしたもの。`OS/update/gen-key.sh` が出す）。
   /// 空のときは更新を使えない（鍵を決める前に配った Client が、不明な署名を信用しないため）
-  static const official = '';
+  static const official = 'euSrsiRCQQmQl54QxUXtP5T/aBRBUZTCdAkYuISEqHA=';
 }
 
 /// 版の比較（`1.3.3`・`1.3.3+10`・`1.3.3-rc1` の数字の部分だけ見る）
