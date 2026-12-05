@@ -168,11 +168,19 @@ old = b"\nset default=persist\n"
 new = b"\nset default=0      \n"
 assert len(old) == len(new)
 data = open(path, "r+b")
-buf = data.read(64 * 1024 * 1024)  # ISO9660 の領域（先頭）にだけ grub.cfg がある
-i = buf.find(old)
-assert i >= 0, "grub.cfg の中の既定の行が見つかりません"
-data.seek(i)
-data.write(new)
+chunk = 64 * 1024 * 1024
+pos = 0
+while True:  # xorriso は書き換えたファイルを ISO の後ろの方に置くので、頭から順に探す
+    data.seek(pos)
+    buf = data.read(chunk)
+    if not buf:
+        raise SystemExit("grub.cfg の中の既定の行が見つかりません")
+    i = buf.find(old)
+    if i >= 0:
+        data.seek(pos + i)
+        data.write(new)
+        break
+    pos += chunk - len(old)
 data.close()
 PY
 run persist-auto 20 90 -- "${usb[@]}"
