@@ -159,6 +159,25 @@ run persist-again 20 90 -- "${usb[@]}"
 grep -q "OnLiPosOS のモード: persistent" "$out/persist-again-serial.log" \
   || { echo "2回目の起動で保存ありになりませんでした" >&2; exit 1; }
 check_client persist-again-90s.png
+# キーボードもタッチもない PC: 起動メニューの既定を「Try」に戻しても（USB の中の grub.cfg を同じ長さで書き換える）、
+# 保存用の領域があれば grub.cfg が自分で「save to USB」を選んで起動する
+python3 - "$work/usb.img" <<'PY'
+import sys
+path = sys.argv[1]
+old = b"\nset default=persist\n"
+new = b"\nset default=0      \n"
+assert len(old) == len(new)
+data = open(path, "r+b")
+buf = data.read(64 * 1024 * 1024)  # ISO9660 の領域（先頭）にだけ grub.cfg がある
+i = buf.find(old)
+assert i >= 0, "grub.cfg の中の既定の行が見つかりません"
+data.seek(i)
+data.write(new)
+data.close()
+PY
+run persist-auto 20 90 -- "${usb[@]}"
+grep -q "OnLiPosOS のモード: persistent" "$out/persist-auto-serial.log" \
+  || { echo "既定が Try でも、保存用の領域がある USB が自動で「save to USB」になりませんでした" >&2; exit 1; }
 # BIOS（レガシー）でも起動できる（領域の表を書き換えても壊れていない）
 saved=("${common[@]}")
 common=("${accel[@]}" -device virtio-vga -display none -device virtio-keyboard-pci -device virtio-tablet-pci -nic user,model=virtio-net-pci)
