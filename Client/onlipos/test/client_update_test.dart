@@ -303,8 +303,8 @@ void main() {
         await open(tester, size);
         await tester.tap(find.text('更新を確認する'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('新しい版 1.9.0 があります'), findsOneWidget);
         await tester.scrollUntilVisible(find.text('ダウンロードして更新'), 100);
+        expect(find.textContaining('新しい版 1.9.0 があります'), findsOneWidget);
         await tester.tap(find.text('ダウンロードして更新'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('更新する'));
@@ -335,7 +335,12 @@ void main() {
       await tester.tap(find.text('前の版に戻す'));
       await tester.pumpAndSettle();
       expect(find.text('1.8.0 に戻しますか？'), findsOneWidget);
-      await tester.tap(find.text('戻す'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('戻す'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(fake.rolledBack, 1);
       await tester.tap(find.text('OK'));
