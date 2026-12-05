@@ -1,0 +1,203 @@
+#!/bin/bash
+# OnLiPosOS 自体（設定ファイルとスクリプト）の更新を、署名を確かめて取り込む。root で動く。
+#   onliposos-os-update status                    いまの版・更新を待っているか・戻せるか（key=value）
+#   onliposos-os-update apply <bundle> <署名>      更新の一式（tar.zst）を取り込む。Client が sudo で呼ぶ
+#   onliposos-os-update confirm                   更新後の起動が正常にできたと伝える（Client が起動して数十秒後に呼ぶ）
+#   onliposos-os-update rollback                  取り込む前のファイルに戻す
+#   onliposos-os-update guard                     起動時に systemd が呼ぶ。更新後の起動が確認できなければ、戻して再起動する
+#
+# 更新の一式が守ること（配る側は OS/update/make-os-bundle.sh で作る）:
+#   - 署名（Ed25519、/usr/share/onliposos/update-key.pem の公開鍵）が合うこと。鍵がなければ何も取り込まない
+#   - 中の etc/onliposos-release の版が、いまの版より新しいこと（古い一式の使い回しを防ぐ）
+#   - 入っているのは下の「触ってよい場所」だけ。通常のファイルとフォルダーだけで、setuid・全員が書ける権限は不可
+# 取り込む前に、置き換えるファイルを rollback に保存する。更新後の最初の起動で Client が confirm を呼ばないまま
+# もう一度起動したら（＝新しい設定で立ち上がらなかった）、guard が rollback して再起動する。
+#
+# 試験のために、ONLIPOS_ROOT で / の位置を差し替えられる（root でなくても動き、systemctl などは呼ばない）
+set -euo pipefail
+
+ROOT=${ONLIPOS_ROOT:-}
+STATE="$ROOT/var/lib/onliposos/os-update"
+KEY="$ROOT/usr/share/onliposos/update-key.pem"
+RELEASE="$ROOT/etc/onliposos-release"
+MAX_BYTES=$((64 * 1024 * 1024))
+
+# 触ってよい場所（先頭一致の正規表現）。sudoers・パスワード・ホスト名・Live 用の印は含めない
+ALLOWED='^(etc/onliposos/sway\.config|etc/onliposos-release|etc/nftables\.conf|etc/plymouth/plymouthd\.conf|etc/polkit-1/rules\.d/[A-Za-z0-9._-]+|etc/systemd/system/onliposos-[A-Za-z0-9@._-]+|etc/systemd/(logind|journald)\.conf\.d/[A-Za-z0-9._-]+|etc/modprobe\.d/onliposos-[A-Za-z0-9._-]+|etc/xdg/fcitx5/[A-Za-z0-9._/-]+|etc/NetworkManager/conf\.d/[A-Za-z0-9._-]+|etc/initramfs-tools/hooks/[A-Za-z0-9._-]+|etc/default/grub\.d/[A-Za-z0-9._-]+|usr/lib/onliposos/[A-Za-z0-9._-]+|usr/sbin/onliposos-[A-Za-z0-9._-]+|usr/share/onliposos/[A-Za-z0-9._-]+|usr/share/plymouth/themes/onliposos/[A-Za-z0-9._-]+)/?$'
+# initramfs・GRUB を作り直す必要があるもの
+NEEDS_INITRAMFS='^(usr/share/plymouth/|etc/plymouth/|etc/initramfs-tools/|usr/share/onliposos/boot-font|etc/modprobe\.d/)'
+NEEDS_GRUB='^etc/default/grub\.d/'
+
+die() { echo "ERROR $*" >&2; exit 1; }
+in_real_root() { [ -z "$ROOT" ]; }
+
+version_of() { # 版を書いたファイル
+  sed -n 's/^VERSION="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$1" 2>/dev/null | head -n1
+}
+current_version() { version_of "$RELEASE"; }
+boot_id() { echo "${ONLIPOS_BOOT_ID:-$(cat /proc/sys/kernel/random/boot_id)}"; }
+
+state_get() { sed -n "s/^$1=//p" "$STATE/pending" 2>/dev/null | head -n1; }
+
+cmd_status() {
+  echo "version=$(current_version)"
+  echo "pending=$([ -f "$STATE/pending" ] && echo yes || echo no)"
+  echo "rollback=$([ -f "$STATE/rollback/files.tar" ] && echo yes || echo no)"
+  echo "rollback_from=$(cat "$STATE/rollback/from" 2>/dev/null || true)"
+  echo "last_result=$(cat "$STATE/last-result" 2>/dev/null || true)"
+}
+
+# 一式の中身を調べる（失敗したら理由を出して終わる）。ファイルは ALLOWED の場所だけ、フォルダーは位置の指定なし
+check_members() { # tarball
+  local line perms type name
+  tar --zstd -tvf "$1" >"$WORK/listing" 2>/dev/null || die "更新の一式を開けません"
+  [ -s "$WORK/listing" ] || die "更新の一式が空です"
+  while IFS= read -r line; do
+    perms=${line%% *}
+    type=${perms:0:1}
+    [ "$type" = - ] || [ "$type" = d ] || die "更新の一式に、通常のファイル・フォルダー以外が入っています"
+    case "${perms:1}" in
+      *[sStT]*) die "更新の一式に、setuid などの権限を持つものが入っています" ;;
+    esac
+    [ "${perms:8:1}" != w ] || die "更新の一式に、全員が書けるものが入っています"
+    # 先頭の 5 つ（権限・持ち主・大きさ・日付・時刻）を除いた残りが名前
+    name=$(printf '%s\n' "$line" | awk '{ $1 = $2 = $3 = $4 = $5 = ""; sub(/^ +/, ""); print }')
+    name=${name#./}
+    case "$name" in /* | *..*) die "更新の一式に、不正なパスが入っています: $name" ;; esac
+    [ "$type" = d ] && continue
+    printf '%s\n' "$name" | grep -Eq "$ALLOWED" || die "更新の一式に、触ってはいけない場所が入っています: $name"
+  done <"$WORK/listing"
+}
+
+cmd_apply() {
+  [ $# -eq 2 ] || die "使い方: apply <一式> <署名>"
+  in_real_root && [ "$(id -u)" = 0 ] || [ -n "$ROOT" ] || die "root で動かしてください"
+  [ -s "$KEY" ] || die "更新の署名の鍵が入っていないので、更新は使えません"
+  [ -f "$1" ] && [ ! -L "$1" ] && [ -f "$2" ] && [ ! -L "$2" ] || die "更新の一式・署名のファイルがありません"
+  [ "$(stat -c %s "$1")" -le "$MAX_BYTES" ] || die "更新の一式が大きすぎます"
+  [ "$(stat -c %s "$2")" -le 1024 ] || die "署名が大きすぎます"
+
+  mkdir -p -m 0700 "$STATE"
+  [ ! -f "$STATE/pending" ] || die "前の更新の確認が済んでいません。再起動して、Client が立ち上がってからやり直してください"
+  WORK=$(mktemp -d "$STATE/work.XXXXXX")
+  trap 'rm -rf "$WORK"' EXIT
+  # 渡されたファイルは、書き換えられないように root の領域へ写してから確かめる
+  cp --no-preserve=all -- "$1" "$WORK/bundle.tar.zst"
+  base64 -d <"$2" >"$WORK/sig.bin" 2>/dev/null || die "署名の形式が正しくありません"
+  openssl pkeyutl -verify -pubin -inkey "$KEY" -rawin -in "$WORK/bundle.tar.zst" -sigfile "$WORK/sig.bin" >/dev/null 2>&1 \
+    || die "署名が合いません。取り込みません"
+
+  check_members "$WORK/bundle.tar.zst"
+  mkdir "$WORK/stage"
+  tar --zstd -xpf "$WORK/bundle.tar.zst" -C "$WORK/stage" --no-same-owner
+  local new old
+  new=$(version_of "$WORK/stage/etc/onliposos-release")
+  old=$(current_version)
+  case "$new" in '' | *[!0-9A-Za-z.+-]*) die "更新の一式の版が正しくありません" ;; esac
+  dpkg --compare-versions "$new" gt "$old" || die "いまの版（$old）より新しくない一式です（$new）。取り込みません"
+
+  # 取り込む前に、置き換えるファイルを保存する（戻すとき、新しく足したファイルは消す）
+  ( cd "$WORK/stage" && find . -type f -printf '%P\n' | sort ) >"$WORK/files"
+  : >"$WORK/existing"; : >"$WORK/added"
+  while IFS= read -r f; do
+    if [ -e "$ROOT/$f" ] || [ -L "$ROOT/$f" ]; then echo "$f" >>"$WORK/existing"; else echo "$f" >>"$WORK/added"; fi
+  done <"$WORK/files"
+  rm -rf "$STATE/rollback"
+  mkdir -p -m 0700 "$STATE/rollback"
+  if [ -s "$WORK/existing" ]; then
+    tar -cpf "$STATE/rollback/files.tar" -C "${ROOT:-/}" --files-from="$WORK/existing"
+  else
+    tar -cpf "$STATE/rollback/files.tar" -T /dev/null
+  fi
+  cp "$WORK/added" "$STATE/rollback/added"
+  echo "$old" >"$STATE/rollback/from"
+
+  # スクリプトの文法を確かめてから置く（書き間違いで起動できなくなるのを防ぐ）
+  while IFS= read -r f; do
+    case "$f" in
+      usr/lib/onliposos/* | usr/sbin/onliposos-*)
+        head -c 64 "$WORK/stage/$f" | head -n1 | grep -q '^#!.*bash' && { bash -n "$WORK/stage/$f" || die "$f の文法が正しくありません"; }
+        head -c 64 "$WORK/stage/$f" | head -n1 | grep -q '^#!/bin/sh' && { sh -n "$WORK/stage/$f" || die "$f の文法が正しくありません"; }
+        ;;
+    esac
+  done <"$WORK/files"
+  if [ -f "$WORK/stage/etc/nftables.conf" ] && command -v nft >/dev/null 2>&1 && in_real_root; then
+    nft -c -f "$WORK/stage/etc/nftables.conf" || die "nftables の設定が正しくありません"
+  fi
+
+  # ファイルごとに、一時ファイルへ書いてから置き換える（途中で電源が切れても、古いか新しいかのどちらか）
+  while IFS= read -r f; do
+    mode=$(stat -c %a "$WORK/stage/$f")
+    mkdir -p "$(dirname "$ROOT/$f")"
+    install -m "$mode" "$WORK/stage/$f" "$ROOT/$f.onlipos-new"
+    mv -f "$ROOT/$f.onlipos-new" "$ROOT/$f"
+  done <"$WORK/files"
+
+  if in_real_root; then
+    systemctl daemon-reload || true
+    if grep -Eq "$NEEDS_INITRAMFS" "$WORK/files"; then
+      update-initramfs -u -k all >/dev/null 2>&1 || { cmd_rollback_files; die "initramfs を作り直せなかったので、元に戻しました"; }
+    fi
+    if grep -Eq "$NEEDS_GRUB" "$WORK/files"; then
+      update-grub >/dev/null 2>&1 || { cmd_rollback_files; die "GRUB の設定を作り直せなかったので、元に戻しました"; }
+    fi
+  fi
+  printf 'from=%s\nto=%s\nboots=0\napply_boot=%s\n' "$old" "$new" "$(boot_id)" >"$STATE/pending"
+  echo "applied $old -> $new" >"$STATE/last-result"
+  echo "OK $new"
+}
+
+# rollback の中身でファイルを元に戻す（pending は触らない）
+cmd_rollback_files() {
+  [ -f "$STATE/rollback/files.tar" ] || return 1
+  tar -xpf "$STATE/rollback/files.tar" -C "${ROOT:-/}" --overwrite
+  while IFS= read -r f; do [ -z "$f" ] || rm -f "${ROOT:-}/$f"; done <"$STATE/rollback/added"
+  if in_real_root; then
+    systemctl daemon-reload || true
+    update-initramfs -u -k all >/dev/null 2>&1 || true
+  fi
+}
+
+cmd_rollback() {
+  [ -f "$STATE/rollback/files.tar" ] || die "戻せる更新がありません"
+  local from
+  from=$(cat "$STATE/rollback/from" 2>/dev/null || true)
+  cmd_rollback_files || die "戻せませんでした"
+  rm -f "$STATE/pending"
+  rm -rf "$STATE/rollback"
+  echo "rolled back to $from" >"$STATE/last-result"
+  echo "OK $from"
+}
+
+cmd_confirm() {
+  [ -f "$STATE/pending" ] || exit 0
+  # 更新した版で、取り込んだときとは別の起動（＝再起動後）で動いているときだけ確認とする
+  [ "$(current_version)" = "$(state_get to)" ] || exit 0
+  [ "$(boot_id)" != "$(state_get apply_boot)" ] || exit 0
+  rm -f "$STATE/pending"
+  echo "confirmed $(current_version)" >"$STATE/last-result"
+}
+
+# 起動時: 更新後の最初の起動は通す。確認されないまま 2 回目の起動になったら、戻して再起動する
+cmd_guard() {
+  [ -f "$STATE/pending" ] || exit 0
+  local boots
+  boots=$(state_get boots)
+  boots=${boots:-0}
+  if [ "$boots" -ge 1 ]; then
+    ( cmd_rollback ) >/dev/null 2>&1 || { rm -f "$STATE/pending"; exit 0; }
+    echo "更新後の起動を確認できなかったので、戻しました" >"$STATE/last-result"
+    in_real_root && systemctl reboot --no-block
+    exit 0
+  fi
+  sed -i 's/^boots=.*/boots=1/' "$STATE/pending"
+}
+
+case "${1:-}" in
+  status) cmd_status ;;
+  apply) shift; cmd_apply "$@" ;;
+  confirm) cmd_confirm ;;
+  rollback) cmd_rollback ;;
+  guard) cmd_guard ;;
+  *) echo "使い方: $0 status | apply <一式> <署名> | confirm | rollback | guard" >&2; exit 2 ;;
+esac

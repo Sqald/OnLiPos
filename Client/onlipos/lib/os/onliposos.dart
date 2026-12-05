@@ -38,6 +38,10 @@ class OnLiPosOS {
   /// USB から保存ありで起動（Try OnLiPosOS (save to USB)）。端末の登録などは USB に残る
   static bool get isPersistent => isRunning && mode == 'persistent';
 
+  /// OS 自体（設定・スクリプト）の更新を入れられるか。Client の更新と同じ条件
+  /// （USB に保存ありでは、保存用の領域に入る。ISO を書き直すと消える）
+  static bool get canUpdateOs => canUpdateClient;
+
   /// Client だけの更新を入れられるか。インストール済みと、USB に保存ありの起動だけ
   /// （お試し起動は再起動すると消え、インストーラーは OS の版を使うため）
   static bool get canUpdateClient =>

@@ -34,15 +34,7 @@ jobs:
           version=${full%%+*}
           [ "${GITHUB_REF_NAME#onliposos-client-v}" = "$version" ] \
             || { echo "::error::タグ (${GITHUB_REF_NAME}) と pubspec.yaml の版 ($version) が違います"; exit 1; }
-          [ -n "$SIGNING_KEY" ] || { echo "::error::Secrets の ONLIPOS_UPDATE_SIGNING_KEY がありません（OS/update/README.md）"; exit 1; }
-          pub=$(tr -d '[:space:]' < OS/update/update-public-key.txt)
-          [ -n "$pub" ] || { echo "::error::OS/update/update-public-key.txt が空です（OS/update/README.md）"; exit 1; }
-          umask 077
-          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/update-key.pem"
-          actual=$(openssl pkey -in "$RUNNER_TEMP/update-key.pem" -pubout -outform DER | tail -c 32 | base64 -w0)
-          [ "$actual" = "$pub" ] || { echo "::error::Secrets の秘密鍵が、update-public-key.txt の公開鍵と合いません"; exit 1; }
-          grep -q "official = '$pub'" Client/onlipos/lib/os/update/update_manifest.dart \
-            || { echo "::error::Client の UpdateKeys.official が update-public-key.txt と違います"; exit 1; }
+          OS/update/ci-key.sh "$RUNNER_TEMP/update-key.pem" || { echo "::error::署名の鍵を使えません（OS/update/README.md）"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "FULL_VERSION=$full" >> "$GITHUB_ENV"
 
@@ -69,10 +61,17 @@ jobs:
           OS/client-deb/build-deb.sh Client/onlipos/build/linux/x64/release/bundle "$FULL_VERSION" "dist/onlipos-client_${VERSION}_amd64.deb"
 
       - name: Sign the update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           min_os=$(tr -d '[:space:]' < OS/update/client-min-os.txt 2>/dev/null || true)
           notes=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | head -c 400)
-          OS/update/make-manifest.sh --out dist --key "$RUNNER_TEMP/update-key.pem" \
+          # OS の項目は、いま配っている案内から引き継ぐ
+          gh release download onliposos-update -p update-manifest.json -D prev 2>/dev/null || true
+          merge=()
+          [ ! -f prev/update-manifest.json ] || merge=(--merge-from prev/update-manifest.json)
+          OS/update/make-manifest.sh --out dist --key "$RUNNER_TEMP/update-key.pem" "${merge[@]}" \
             --client-deb "dist/onlipos-client_${VERSION}_amd64.deb" --client-version "$VERSION" \
             --client-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/onlipos-client_${VERSION}_amd64.deb" \
             ${min_os:+--min-os "$min_os"} --notes "$notes"

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/api/pos_api_client.dart';
 import 'package:onlipos/os/onliposos.dart';
 import 'package:onlipos/os/update/client_updater.dart';
+import 'package:onlipos/os/update/os_updater.dart';
 import 'package:onlipos/os/update/update_manifest.dart';
 import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/ui/app_theme.dart';
@@ -23,6 +24,14 @@ class UpdateView extends StatefulWidget {
     osVersion: OnLiPosOS.version,
   );
 
+  @visibleForTesting
+  static OsUpdater Function() osUpdaterFactory = () =>
+      OsUpdater(currentVersion: OnLiPosOS.version);
+
+  /// OS の更新・戻したあとに再起動する。テストで差し替える
+  @visibleForTesting
+  static void Function() reboot = () => OnLiPosOS.reboot();
+
   /// 切り替えたあと Client を終える（起動の仕組みが、新しい版で立ち上げ直す）。テストで差し替える
   @visibleForTesting
   static void Function() restart = () => exit(0);
@@ -33,18 +42,45 @@ class UpdateView extends StatefulWidget {
 
 class _UpdateViewState extends State<UpdateView> {
   late final ClientUpdater _updater = UpdateView.updaterFactory();
+  late final OsUpdater? _os = OnLiPosOS.canUpdateOs
+      ? UpdateView.osUpdaterFactory()
+      : null;
   UpdateCheck? _result;
+  OsUpdateCheck? _osResult;
+  OsUpdateState? _osState;
+  String? _osError;
+  double? _osProgress;
   String? _error;
   bool _checking = false;
   double? _progress;
 
-  bool get _busy => _checking || _progress != null;
+  bool get _busy => _checking || _progress != null || _osProgress != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOsState();
+  }
+
+  Future<void> _loadOsState() async {
+    final os = _os;
+    if (os == null) return;
+    try {
+      final state = await os.state();
+      if (mounted) setState(() => _osState = state);
+    } on Object {
+      // OS の更新の仕組みがない OS（古い版）では、OS の更新を出さない
+      if (mounted) setState(() => _osState = null);
+    }
+  }
 
   Future<void> _check() async {
     setState(() {
       _checking = true;
       _error = null;
+      _osError = null;
       _result = null;
+      _osResult = null;
     });
     try {
       final result = await _updater.check();
@@ -53,9 +89,93 @@ class _UpdateViewState extends State<UpdateView> {
       if (mounted) setState(() => _error = e.message);
     } catch (e) {
       if (mounted) setState(() => _error = '更新を確認できません（${e.runtimeType}）');
-    } finally {
-      if (mounted) setState(() => _checking = false);
     }
+    final os = _os;
+    if (os != null && _error == null) {
+      try {
+        final result = await os.check();
+        if (mounted) setState(() => _osResult = result);
+      } on UpdateException catch (e) {
+        if (mounted) setState(() => _osError = e.message);
+      } catch (e) {
+        if (mounted) setState(() => _osError = '更新を確認できません（${e.runtimeType}）');
+      }
+    }
+    if (mounted) setState(() => _checking = false);
+  }
+
+  Future<void> _installOs(OsUpdateCheck result) async {
+    final asset = result.asset!;
+    final ok = await confirm(
+      context,
+      title: 'OS を ${asset.version} に更新しますか？',
+      message:
+          '更新が終わったら、再起動します。\n'
+          '再起動後に Client が立ち上がらないときは、次の起動で自動的に元の版へ戻ります。\n'
+          '端末の登録・未送信の会計・設定は消えません。',
+      okLabel: '更新して再起動する',
+    );
+    if (!ok || !mounted) return;
+    setState(() {
+      _osProgress = 0;
+      _osError = null;
+    });
+    try {
+      await _os!.install(
+        result,
+        onProgress: (received, total) {
+          if (mounted) setState(() => _osProgress = received / total);
+        },
+      );
+      if (!mounted) return;
+      await _announceReboot('OS ${asset.version} を取り込みました。再起動します。');
+    } on UpdateException catch (e) {
+      if (mounted) setState(() => _osError = e.message);
+    } catch (e) {
+      if (mounted) setState(() => _osError = 'OS の更新に失敗しました（${e.runtimeType}）');
+    } finally {
+      if (mounted) setState(() => _osProgress = null);
+      await _loadOsState();
+    }
+  }
+
+  Future<void> _rollbackOs() async {
+    final from = _osState?.rollbackFrom;
+    final ok = await confirm(
+      context,
+      title: 'OS を ${from ?? '前の版'} に戻しますか？',
+      message: '戻したあと、再起動します。端末の登録・未送信の会計・設定は消えません。',
+      okLabel: '戻して再起動する',
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    try {
+      await _os!.rollback();
+      if (!mounted) return;
+      await _announceReboot('OS を戻しました。再起動します。');
+    } on UpdateException catch (e) {
+      if (mounted) setState(() => _osError = e.message);
+    } finally {
+      await _loadOsState();
+    }
+  }
+
+  Future<void> _announceReboot(String message) async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('再起動します'),
+        content: Text(message),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    UpdateView.reboot();
   }
 
   Future<void> _install(UpdateCheck result) async {
@@ -204,6 +324,10 @@ class _UpdateViewState extends State<UpdateView> {
                 ],
               ),
             ),
+          if (_os != null && _osState != null) ...[
+            const SizedBox(height: 12),
+            _osCard(),
+          ],
           if (OnLiPosOS.canUpdateClient && installed != null) ...[
             const SizedBox(height: 12),
             SectionCard(
@@ -226,6 +350,81 @@ class _UpdateViewState extends State<UpdateView> {
                     ),
                   ),
                 ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _osCard() {
+    final state = _osState!;
+    final result = _osResult;
+    return SectionCard(
+      title: 'OS の更新',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'OnLiPosOS の設定とスクリプトを新しい版にします（Debian のパッケージは含みません）。'
+            '更新したあと、再起動後に Client が立ち上がらなければ、次の起動で自動的に元へ戻ります。',
+          ),
+          if (state.pending) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'OS の更新を取り込んだあとの起動を確かめています。再起動するまで、続けて更新はできません。',
+              style: TextStyle(color: AppColors.warning),
+            ),
+          ],
+          if (state.lastResult.contains('確認できなかった')) ...[
+            const SizedBox(height: 8),
+            const Text(
+              '前回の OS の更新は、起動を確認できなかったので元に戻しました。',
+              style: TextStyle(color: AppColors.danger),
+            ),
+          ],
+          if (_osProgress != null) ...[
+            const SizedBox(height: 12),
+            LinearProgressIndicator(value: _osProgress),
+            const SizedBox(height: 8),
+            Text('ダウンロードして取り込んでいます… ${(_osProgress! * 100).floor()}%'),
+          ],
+          if (_osError != null) ...[
+            const SizedBox(height: 12),
+            Text(_osError!, style: const TextStyle(color: AppColors.danger)),
+          ],
+          if (result != null) ...[
+            const SizedBox(height: 12),
+            if (result.status == UpdateStatus.available) ...[
+              Text(
+                'OS の新しい版 ${result.asset!.version} があります'
+                '（${(result.asset!.size / 1024 / 1024).toStringAsFixed(1)} MB）。',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              if (result.asset!.notes.isNotEmpty) Text(result.asset!.notes),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: ElevatedButton.icon(
+                  onPressed: _busy || state.pending
+                      ? null
+                      : () => _installOs(result),
+                  icon: const Icon(Icons.download),
+                  label: const Text('OS を更新する'),
+                ),
+              ),
+            ] else
+              const Text('OS は最新です。'),
+          ],
+          if (state.canRollback && !state.pending) ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: _busy ? null : _rollbackOs,
+                icon: const Icon(Icons.history),
+                label: Text('OS を ${state.rollbackFrom ?? '前の版'} に戻す'),
               ),
             ),
           ],

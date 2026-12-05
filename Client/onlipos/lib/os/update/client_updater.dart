@@ -13,12 +13,11 @@
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:cryptography/cryptography.dart';
 import 'package:http/http.dart' as http;
 
+import 'manifest_client.dart';
 import 'update_manifest.dart';
 
 typedef Runner = Future<ProcessResult> Function(String exe, List<String> args);
@@ -45,19 +44,23 @@ class ClientUpdater {
     String? publicKey,
     Uri? manifestUrl,
     Runner? run,
-  }) : _http = httpClient ?? http.Client(),
-       _root = (appDir ?? defaultAppDir()).path,
-       _publicKey = publicKey ?? UpdateKeys.official,
+  }) : _root = (appDir ?? defaultAppDir()).path,
        manifestUrl = manifestUrl ?? defaultUrl(),
-       _run = run ?? Process.run;
+       _run = run ?? Process.run {
+    _manifests = ManifestClient(
+      httpClient: httpClient ?? http.Client(),
+      url: this.manifestUrl,
+      publicKey: publicKey ?? UpdateKeys.official,
+      stateDir: _root,
+    );
+  }
 
   /// いま動いている Client の版
   final String currentVersion;
   final String osVersion;
   final Uri manifestUrl;
-  final http.Client _http;
+  late final ManifestClient _manifests;
   final String _root;
-  final String _publicKey;
   final Runner _run;
   bool _busy = false;
 
@@ -113,39 +116,9 @@ class ClientUpdater {
 
   // ---- 確認 ---------------------------------------------------------
 
-  Future<List<int>> _get(Uri url, {required int limit}) async {
-    final http.StreamedResponse response;
-    try {
-      response = await _http
-          .send(http.Request('GET', url))
-          .timeout(const Duration(seconds: 20));
-    } on Object catch (e) {
-      throw UpdateException('更新の案内を取得できません（${e.runtimeType}）');
-    }
-    if (response.statusCode != 200) {
-      throw UpdateException('更新の案内を取得できません（HTTP ${response.statusCode}）');
-    }
-    final bytes = <int>[];
-    await for (final chunk in response.stream.timeout(
-      const Duration(seconds: 20),
-    )) {
-      bytes.addAll(chunk);
-      if (bytes.length > limit) throw const UpdateException('更新の案内が大きすぎます');
-    }
-    return bytes;
-  }
-
   /// 配布元の案内を取り、署名を確かめて、いまの版と比べる
   Future<UpdateCheck> check() async {
-    final bytes = await _get(manifestUrl, limit: UpdateManifest.maxBytes);
-    final sig = await _get(Uri.parse('$manifestUrl.sig'), limit: 1024);
-    final manifest = await UpdateManifest.verifyAndParse(
-      bytes,
-      utf8.decode(sig, allowMalformed: true),
-      publicKey: _publicKey,
-    );
-    await _rejectReplay(manifest);
-
+    final manifest = await _manifests.fetch();
     final asset = manifest.client;
     if (asset == null) {
       return UpdateCheck(UpdateStatus.upToDate, manifest, null);
@@ -163,22 +136,6 @@ class ClientUpdater {
       return UpdateCheck(UpdateStatus.needsNewerOs, manifest, asset);
     }
     return UpdateCheck(UpdateStatus.available, manifest, asset);
-  }
-
-  /// すでに見た案内より古いもの（昔の案内の使い回し）は取り込まない
-  Future<void> _rejectReplay(UpdateManifest manifest) async {
-    final file = File('$_root/seen');
-    DateTime? seen;
-    try {
-      seen = DateTime.tryParse(await file.readAsString());
-    } on FileSystemException {
-      seen = null;
-    }
-    if (seen != null && manifest.issuedAt.isBefore(seen)) {
-      throw const UpdateException('古い更新の案内です。取り込みません');
-    }
-    await Directory(_root).create(recursive: true);
-    await file.writeAsString(manifest.issuedAt.toIso8601String());
   }
 
   // ---- 取り込み ------------------------------------------------------
@@ -203,7 +160,7 @@ class ClientUpdater {
       await _ensureFreeSpace(asset.size);
 
       final deb = File('${work.path}/client.deb');
-      await _download(asset, deb, onProgress);
+      await _manifests.download(asset, deb, onProgress: onProgress);
       final out = Directory('${work.path}/x');
       final result = await _run('dpkg-deb', ['-x', deb.path, out.path]);
       if (result.exitCode != 0) {
@@ -247,55 +204,6 @@ class ClientUpdater {
       rethrow;
     } on Object {
       // 調べられないときは進める（足りなければ書き込みの失敗で止まる）
-    }
-  }
-
-  Future<void> _download(
-    ReleaseAsset asset,
-    File dest,
-    void Function(int received, int total)? onProgress,
-  ) async {
-    final http.StreamedResponse response;
-    try {
-      response = await _http
-          .send(http.Request('GET', asset.url))
-          .timeout(const Duration(seconds: 30));
-    } on Object catch (e) {
-      throw UpdateException('ダウンロードできません（${e.runtimeType}）');
-    }
-    if (response.statusCode != 200) {
-      throw UpdateException('ダウンロードできません（HTTP ${response.statusCode}）');
-    }
-    final sink = dest.openWrite();
-    final hash = Sha256().newHashSink();
-    var received = 0;
-    try {
-      await for (final chunk in response.stream.timeout(
-        const Duration(seconds: 60),
-      )) {
-        received += chunk.length;
-        // 案内の大きさを超えて送ってくるものは止める
-        if (received > asset.size) {
-          throw const UpdateException('ダウンロードのファイルが案内より大きいです');
-        }
-        hash.add(chunk);
-        sink.add(chunk);
-        onProgress?.call(received, asset.size);
-      }
-    } on UpdateException {
-      rethrow;
-    } on Object catch (e) {
-      throw UpdateException('ダウンロードが途中で止まりました（${e.runtimeType}）');
-    } finally {
-      await sink.close();
-    }
-    hash.close();
-    final digest = (await hash.hash()).bytes
-        .map((b) => b.toRadixString(16).padLeft(2, '0'))
-        .join();
-    if (received != asset.size || digest != asset.sha256) {
-      await dest.delete();
-      throw const UpdateException('ダウンロードしたファイルが案内と合いません。取り込みません');
     }
   }
 

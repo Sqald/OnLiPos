@@ -34,11 +34,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update && sudo apt-get install -y zstd
       - run: |
           sh -n OS/rootfs/usr/lib/onliposos/client-select
           sh -n OS/rootfs/usr/lib/onliposos/start-client
+          bash -n OS/rootfs/usr/sbin/onliposos-os-update
+          for f in OS/update/*.sh OS/test/*.sh; do bash -n "$f"; done
           OS/test/client-select-test.sh
           OS/test/update-sign-test.sh
+          OS/test/os-update-test.sh
 
   client_deb:
     name: Client (.deb)

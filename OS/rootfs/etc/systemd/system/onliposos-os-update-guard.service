@@ -1,0 +1,15 @@
+# OnLiPosOS: OS の更新を取り込んだあとの最初の起動を見守る。Client が立ち上がって「確認」を伝えないまま
+# 次の起動になったら、更新を取り消して元に戻し、再起動する（onliposos-os-update guard）
+[Unit]
+Description=OnLiPosOS OS update guard
+ConditionPathExists=/var/lib/onliposos/os-update/pending
+RequiresMountsFor=/var/lib/onliposos
+After=local-fs.target
+Before=onliposos-kiosk.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/onliposos-os-update guard
+
+[Install]
+WantedBy=multi-user.target
