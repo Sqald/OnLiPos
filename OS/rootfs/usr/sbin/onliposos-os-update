@@ -154,7 +154,11 @@ cmd_rollback_files() {
   while IFS= read -r f; do [ -z "$f" ] || rm -f "${ROOT:-}/$f"; done <"$STATE/rollback/added"
   if in_real_root; then
     systemctl daemon-reload || true
-    update-initramfs -u -k all >/dev/null 2>&1 || true
+    # 戻したファイルに initramfs・GRUB の元になるものがあるときだけ、作り直す（時間がかかるため）
+    local touched
+    touched=$({ tar -tf "$STATE/rollback/files.tar"; cat "$STATE/rollback/added"; } 2>/dev/null)
+    if printf '%s\n' "$touched" | grep -Eq "$NEEDS_INITRAMFS"; then update-initramfs -u -k all >/dev/null 2>&1 || true; fi
+    if printf '%s\n' "$touched" | grep -Eq "$NEEDS_GRUB"; then update-grub >/dev/null 2>&1 || true; fi
   fi
 }
 
