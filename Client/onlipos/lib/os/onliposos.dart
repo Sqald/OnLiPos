@@ -38,6 +38,11 @@ class OnLiPosOS {
   /// USB から保存ありで起動（Try OnLiPosOS (save to USB)）。端末の登録などは USB に残る
   static bool get isPersistent => isRunning && mode == 'persistent';
 
+  /// Client だけの更新を入れられるか。インストール済みと、USB に保存ありの起動だけ
+  /// （お試し起動は再起動すると消え、インストーラーは OS の版を使うため）
+  static bool get canUpdateClient =>
+      isRunning && (mode == 'installed' || mode == 'persistent');
+
   /// 保存ありで起動したのに USB に保存できなかった理由（お試し起動として動いている）
   static String? get persistError {
     final value = Platform.environment['ONLIPOSOS_PERSIST_ERROR'];

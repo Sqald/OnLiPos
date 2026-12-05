@@ -60,6 +60,7 @@ import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/status_footer.dart';
 import 'package:onlipos/ui/screen_keyboard.dart';
 import 'package:onlipos/os/installer_view.dart';
+import 'package:onlipos/os/update/update_view.dart';
 import 'package:printing/printing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -607,6 +608,7 @@ void main() {
     // OnLiPosOS の USB 起動の「Install OnLiPosOS」
     '48_installer': () => const InstallerPage(),
     '49_key_bindings': () => const _Pushed(KeyBindingsView()),
+    '50_update_unavailable': () => const _Pushed(UpdateView()),
     // 画面のキーボード（⌨ ボタンで出す）を出したところ
     '46_keyboard_alphabet': () => const SetupPage(title: '初期設定'),
     '47_keyboard_kana': () =>

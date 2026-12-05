@@ -56,7 +56,26 @@ OS/test/qemu-test.sh out/onliposos-*.iso screenshots
 - GPL のソフト（Linux、GRUB など）が入っているので、**ISO を公開するときは同じ場所にソースコード一式も置いてください**。`onliposos-v<版>` のタグを付けて push すると、`.github/workflows/onliposos-release.yml` が ISO を作って試験し、ISO とソースコード一式（2GB ずつに分けた tar）を同じ名前の Release に置きます。`OS/fetch-sources.sh out/onliposos-<版>-amd64.packages.txt sources/` で snapshot.debian.org から、その版のソースパッケージを取れます。
 - 名前・ロゴは OnLiPosOS のもので、Debian のロゴは使いません（「Debian ベース」と書くのは問題ありません）。
 
+## 更新
+
+### Client だけの更新（インストール済み・USB に保存あり）
+
+Client の「設定 > ソフトウェアの更新」で、新しい Client を入れられる。端末の登録・未送信の会計・設定は消えない。
+
+- **置き場所**: OS の中（`/opt/onlipos`）は書き換えず、データの領域の `$ONLIPOSOS_DATA_DIR/app/versions/<版>/` に置く。
+  データの領域は、インストール済みでは OS とは別の btrfs サブボリューム（`@data`）、USB に保存ありでは USB の保存用の領域
+  （`onliposos-data`）なので、**ISO を書き直さなくても、保存したデータを壊さずに Client の版だけを変えられる**。
+  お試し起動（保存なし）は、再起動すると消えるので更新を出さない
+- **安全**: 配布元（既定は Public の Releases の `onliposos-update`）の案内に付いた Ed25519 の署名を、Client に埋め込んだ公開鍵で確かめる。
+  案内に書かれた SHA-256・大きさと合わないファイル、古い案内の使い回し、署名の鍵が未設定のときは取り込まない（`lib/os/update/`）
+- **切り替え**: `app/current` と `app/previous` のリンクを付け替えるだけ（途中で電源が切れても、古い版か新しい版のどちらかで起動する）。
+  Client を終了すると、`start-client` が選び直して立ち上げる。新しい版は 1 つ前の版と合わせて 2 つだけ残す
+- **選び方**（`/usr/lib/onliposos/client-select`）: OS に入っている版より新しいときだけ更新した版を使う
+  （OS を新しくして、そちらが新しければ OS の版）。更新した版が、起動して 30 秒もたたずに異常終了することが 3 回続いたら、
+  `app/bad/<版>` の印を付けて OS の版へ戻す。画面の「戻す」でも、前の版・OS の版に戻せる。インストーラーはいつも OS の版
+- **配る手順・署名の鍵**: `OS/update/README.md`
+
 ## まだないもの
 
-- 更新（Client の APT リポジトリ、シャットダウン時の適用、btrfs スナップショットでの巻き戻し）
+- OS 自体の更新（Debian のパッケージ・OS の設定ファイルの更新、btrfs スナップショットでの巻き戻し）
 - ARM（Raspberry Pi など）

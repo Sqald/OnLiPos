@@ -9,6 +9,8 @@ trap 'rm -rf "$pkg"' EXIT
 
 mkdir -p "$pkg/DEBIAN" "$pkg/opt/onlipos" "$pkg/usr/bin" "$pkg/usr/share/applications" "$pkg/usr/share/pixmaps" "$pkg/usr/share/doc/onlipos-client"
 cp -a "$bundle/." "$pkg/opt/onlipos/"
+# Client だけの更新で入れた版との比べ方に使う（版の「+ビルド番号」は付けない）
+echo "${version%%+*}" >"$pkg/opt/onlipos/VERSION"
 ln -s /opt/onlipos/onlipos "$pkg/usr/bin/onlipos"
 here=$(cd "$(dirname "$0")" && pwd)
 cp "$here/../../Client/onlipos/assets/icon/icon.png" "$pkg/usr/share/pixmaps/onlipos.png"

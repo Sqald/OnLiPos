@@ -9,10 +9,17 @@ if [ "${ONLIPOSOS_MODE:-}" = install ] && grep -q 'onliposos.autoinstall=' /proc
   exec sudo -n /usr/sbin/onliposos-install auto
 fi
 
+# 起動する Client を選ぶ（Client だけの更新で入れた版を、OS に入っている版より新しいときに使う）。
+# 選び方と、異常終了する版を使わなくする仕組みは client-select を参照
+. /usr/lib/onliposos/client-select
+
 # Client の出力と終わり方（異常終了のときはシグナル）を記録に残す（journalctl -t onlipos）
 while true; do
-  systemd-cat -t onlipos /usr/bin/onlipos
+  exe=$(client_pick)
+  started=$(date +%s)
+  systemd-cat -t onlipos "$exe"
   code=$?
-  echo "OnLiPos Client が終了しました（終了コード $code）" | systemd-cat -t onlipos -p warning
+  echo "OnLiPos Client が終了しました（$exe、終了コード $code）" | systemd-cat -t onlipos -p warning
+  client_note_exit "$code" "$(( $(date +%s) - started ))" "$exe"
   sleep 1
 done
