@@ -138,7 +138,7 @@ in_root plymouth-set-default-theme onliposos
 mkdir -p "$ROOTFS/usr/share/onliposos"
 python3 "$HERE/artwork/make-boot-font.py" \
   "$ROOTFS/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc" "$ROOTFS/usr/share/onliposos/boot-font.otf" \
-  "$HERE"/rootfs/usr/lib/onliposos/* "$HERE/rootfs/usr/share/plymouth/themes/onliposos/onliposos.plymouth"
+  "$HERE"/rootfs/usr/lib/onliposos/* "$HERE"/rootfs/etc/initramfs-tools/scripts/*/* "$HERE/rootfs/usr/share/plymouth/themes/onliposos/onliposos.plymouth"
 in_root update-initramfs -u -k all
 endstep
 

@@ -1,0 +1,13 @@
+#!/bin/sh
+# live-premount の onliposos-progress が出している「OS をメモリへ写しています…」の表示を止める
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+
+[ -e /run ] || exit 0
+: >/run/onliposos-progress.stop
+if command -v plymouth >/dev/null 2>&1; then
+  sleep 1
+  plymouth display-message --text="" >/dev/null 2>&1 || true
+fi
+exit 0
