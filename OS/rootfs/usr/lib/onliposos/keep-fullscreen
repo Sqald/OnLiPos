@@ -1,0 +1,24 @@
+#!/bin/sh
+# 窓を、その画面いっぱい（全画面）に保つ（sway の中で動かす）。
+# 起動が遅いとき（初めて「save to USB」で起動したときなど）、Client の窓が全画面になる前や後に
+# 大きさが変わり、画面の大きさがおかしくなることがある。窓が全画面でなくなったら、すぐ全画面に戻す。
+# あわせて、そのときの画面と窓の大きさを記録（journalctl -t onliposos-screen）に残す。
+log() { systemd-cat -t onliposos-screen; }
+
+snapshot() {
+  {
+    echo "== $1 (up $(cut -d. -f1 /proc/uptime)s)"
+    swaymsg -t get_outputs -r 2>&1 | jq -c '.[] | {name, active, current_mode, rect, scale}' 2>&1
+    swaymsg -t get_tree -r 2>&1 | jq -c '.. | objects | select(.app_id? != null) | {app_id, name, fullscreen_mode, rect}' 2>&1
+  } | log
+}
+
+# 起動してしばらくの間と、そのあとしばらく経ってからの状態を残す
+( for wait in 5 10 20 40 60; do sleep "$wait"; snapshot "起動後の状態"; done ) &
+
+swaymsg -t subscribe -m '["window"]' | while read -r event; do
+  id=$(printf '%s\n' "$event" | jq -r 'select(.container.app_id != null and .container.fullscreen_mode == 0) | .container.id' 2>/dev/null)
+  [ -n "$id" ] || continue
+  echo "窓 $id が全画面ではないので、全画面にします（$(printf '%s\n' "$event" | jq -c '{change, app_id: .container.app_id, rect: .container.rect}' 2>&1)）" | log
+  swaymsg "[con_id=$id] fullscreen enable" >/dev/null 2>&1
+done

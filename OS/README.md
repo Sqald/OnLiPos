@@ -22,7 +22,7 @@
 | 部分 | 内容 |
 | --- | --- |
 | 自動ログイン | `onliposos-kiosk.service` が `pos` ユーザー（管理者権限なし）で sway を tty1 に起動。ログイン画面・デスクトップはない |
-| 画面 | sway（Wayland）。窓の大きさは sway が決める（Client は OnLiPosOS では窓の大きさを変えない）。`/usr/lib/onliposos/displays` がレジの画面（作業領域 1）と客用表示の画面（作業領域 2、`OnLiPos 客用表示`）を決める。レジの画面は Client の設定「レジと客用表示の画面を入れ替える」で選び、`/var/lib/onliposos/client/display.conf` に覚える |
+| 画面 | sway（Wayland）。窓の大きさは sway が決める（Client は OnLiPosOS では窓の大きさを変えない）。`/usr/lib/onliposos/keep-fullscreen` が、窓が全画面でなくなったらすぐ全画面に戻し、そのときの画面・窓の大きさを記録に残す（`journalctl -t onliposos-screen`。保存ありの USB なら次の起動でも読める）。起動ロゴのあと Client が最初に描くまでの間は壁紙（`/usr/share/onliposos/starting.png`）の「起動しています…」が見え、起動の初め（toram）に OS をメモリへ写している間は、ロゴの下に写した量と経った時間が出る（initramfs の `onliposos-progress`）。`/usr/lib/onliposos/displays` がレジの画面（作業領域 1）と客用表示の画面（作業領域 2、`OnLiPos 客用表示`）を決める。レジの画面は Client の設定「レジと客用表示の画面を入れ替える」で選び、`/var/lib/onliposos/client/display.conf` に覚える |
 | 起動ロゴ | Plymouth のテーマ `onliposos`（`rootfs/usr/share/plymouth/themes/onliposos`）。USB 起動メニューは GRUB のテーマ（`iso/boot/grub/theme`） |
 | 端末の秘密の情報 | キーリングは使わない。初回起動で作った鍵を TPM に封印（`systemd-creds`、`/etc/credstore.encrypted/onlipos-store-key`）し、Client は `$CREDENTIALS_DIRECTORY` の鍵で `/var/lib/onliposos/client/secure-store` を暗号化する（Client の `lib/storage/secure_store.dart`） |
 | ディスク | GPT: BIOS 起動 / EFI / `/boot`（ext4）/ LUKS2 + btrfs（`@` = `/`、`@data` = `/var/lib/onliposos`）。TPM があれば clevis で自動で開く（PCR 7）。開けないときは、インストール時に表示した回復キーを入力する。TPM がない機種は暗号化しない。ミラーは両方のディスクを同じに分け、`/boot` は mdadm RAID1、データは btrfs RAID1（`degraded` 付きで、片方が無くても起動する）、EFI は両方に入れる |

@@ -17,6 +17,19 @@ message() {
     plymouth display-message --text="$1" 2>/dev/null || true
   fi
 }
+# 時間のかかる処理のあいだ、経った時間を出し続ける（止まっていないと分かるように）
+run_with_progress() {  # run_with_progress <メッセージ> <コマンド...>
+  local label=$1 pid start
+  shift
+  "$@" >&2 &
+  pid=$!
+  start=$(cut -d. -f1 /proc/uptime)
+  while kill -0 "$pid" 2>/dev/null; do
+    plymouth display-message --text="$label（$(( $(cut -d. -f1 /proc/uptime) - start ))秒）" 2>/dev/null || true
+    sleep 1
+  done
+  wait "$pid"
+}
 fail() {
   echo "$1" >"$state/persist-error"
   echo "保存用の領域を作れません: $1" >&2
@@ -67,7 +80,7 @@ case "$disk" in *[0-9]) dev=${disk}p$num ;; *) dev=$disk$num ;; esac
 # - 管理情報（inode の表）を後回しにすると、起動したあと裏で何十分も書き続け、遅い USB メモリでは
 #   ほかの書き込み（Client の画面の描画など）が止まる。管理情報を減らし（256KB に1つ）、ここで書き終える
 message "保存用の領域を初期化しています（1分ほどかかります）…"
-mkfs.ext4 -q -F -i 262144 -J size=32 -E nodiscard,lazy_itable_init=0,lazy_journal_init=0 -L "$LABEL" "$dev" \
+run_with_progress "保存用の領域を初期化しています" mkfs.ext4 -q -F -i 262144 -J size=32 -E nodiscard,lazy_itable_init=0,lazy_journal_init=0 -L "$LABEL" "$dev" \
   || fail "保存用の領域を初期化できません。"
 message "保存の設定を書いています…"
 mnt=$(mktemp -d)
