@@ -321,21 +321,38 @@ class _NetworkViewState extends State<NetworkView> {
                 for (final d in devices.where(
                   (d) => d.type == NetworkDeviceType.ethernet,
                 )) ...[
-                  _WiredCard(
+                  _IpCard(
                     key: ValueKey('wired-${d.name}'),
                     device: d,
                     ip: _ips[d.name] ?? const IpConfig(),
                     enabled: _busy == null,
                     onSave: (config) => _run(
                       config.dhcp ? '自動（DHCP）に設定し' : '固定 IP に設定し',
-                      () => _nm.setWiredIp(d, config),
+                      () => _nm.setIp(d, config),
                     ),
                   ),
                   const SizedBox(height: 16),
                 ],
                 for (final d in devices.where(
                   (d) => d.type == NetworkDeviceType.wifi,
-                )) ...[_wifiCard(d), const SizedBox(height: 16)],
+                )) ...[
+                  _wifiCard(d),
+                  const SizedBox(height: 16),
+                  // 固定 IP は、つないでいる Wi-Fi の設定として持つ
+                  if (d.connected) ...[
+                    _IpCard(
+                      key: ValueKey('wifi-ip-${d.name}-${d.connection}'),
+                      device: d,
+                      ip: _ips[d.name] ?? const IpConfig(),
+                      enabled: _busy == null,
+                      onSave: (config) => _run(
+                        config.dhcp ? '自動（DHCP）に設定し' : '固定 IP に設定し',
+                        () => _nm.setIp(d, config),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                ],
                 if (_vpn != null)
                   SectionCard(
                     title: 'VPN（管理画面の「端末の一括設定」から配られたもの）',
@@ -465,9 +482,9 @@ class _NetworkViewState extends State<NetworkView> {
   }
 }
 
-/// 有線 LAN（DHCP / 固定 IP）
-class _WiredCard extends StatefulWidget {
-  const _WiredCard({
+/// 有線 LAN と Wi-Fi の IP の設定（DHCP / 固定 IP）
+class _IpCard extends StatefulWidget {
+  const _IpCard({
     super.key,
     required this.device,
     required this.ip,
@@ -481,10 +498,10 @@ class _WiredCard extends StatefulWidget {
   final Future<void> Function(IpConfig config) onSave;
 
   @override
-  State<_WiredCard> createState() => _WiredCardState();
+  State<_IpCard> createState() => _IpCardState();
 }
 
-class _WiredCardState extends State<_WiredCard> {
+class _IpCardState extends State<_IpCard> {
   late bool _dhcp = widget.ip.dhcp;
   late final _address = TextEditingController(text: widget.ip.address);
   late final _prefix = TextEditingController(text: '${widget.ip.prefix}');
@@ -493,7 +510,7 @@ class _WiredCardState extends State<_WiredCard> {
   bool _edited = false;
 
   @override
-  void didUpdateWidget(_WiredCard old) {
+  void didUpdateWidget(_IpCard old) {
     super.didUpdateWidget(old);
     // 入力中は書き換えない（5秒ごとの読み直しで消えないように）
     if (!_edited) {
@@ -562,7 +579,9 @@ class _WiredCardState extends State<_WiredCard> {
   Widget build(BuildContext context) {
     final device = widget.device;
     return SectionCard(
-      title: '有線 LAN（${device.name}）',
+      title: device.type == NetworkDeviceType.ethernet
+          ? '有線 LAN（${device.name}）'
+          : 'Wi-Fi の IP アドレス（${device.name}）',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
