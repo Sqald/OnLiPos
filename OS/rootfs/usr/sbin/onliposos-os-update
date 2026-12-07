@@ -30,6 +30,8 @@ NEEDS_GRUB='^etc/default/grub\.d/'
 
 die() { echo "ERROR $*" >&2; exit 1; }
 in_real_root() { [ -z "$ROOT" ]; }
+# initramfs・GRUB を作り直すか。試験（ONLIPOS_ROOT）では、ONLIPOS_TEST_REBUILD を付けたときだけ
+rebuilds_boot() { [ ! -f "$ROOT/etc/onliposos/live" ] && { in_real_root || [ -n "${ONLIPOS_TEST_REBUILD:-}" ]; }; }
 
 version_of() { # 版を書いたファイル
   sed -n 's/^VERSION="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$1" 2>/dev/null | head -n1
@@ -125,6 +127,12 @@ cmd_apply() {
     nft -c -f "$WORK/stage/etc/nftables.conf" || die "nftables の設定が正しくありません"
   fi
 
+  # initramfs・GRUB は、元になるファイルの中身が変わるときだけ作り直す
+  : >"$WORK/changed"
+  while IFS= read -r f; do
+    cmp -s "$WORK/stage/$f" "$ROOT/$f" || echo "$f" >>"$WORK/changed"
+  done <"$WORK/files"
+
   # ファイルごとに、一時ファイルへ書いてから置き換える（途中で電源が切れても、古いか新しいかのどちらか）
   while IFS= read -r f; do
     mode=$(stat -c %a "$WORK/stage/$f")
@@ -133,12 +141,13 @@ cmd_apply() {
     mv -f "$ROOT/$f.onlipos-new" "$ROOT/$f"
   done <"$WORK/files"
 
-  if in_real_root; then
-    systemctl daemon-reload || true
-    if grep -Eq "$NEEDS_INITRAMFS" "$WORK/files"; then
+  in_real_root && { systemctl daemon-reload || true; }
+  # USB から起動しているときは、起動に使うものは USB の ISO の中にあり、作り直せない（作り直しても使われない）
+  if rebuilds_boot; then
+    if grep -Eq "$NEEDS_INITRAMFS" "$WORK/changed"; then
       update-initramfs -u -k all >/dev/null 2>&1 || { cmd_rollback_files; die "initramfs を作り直せなかったので、元に戻しました"; }
     fi
-    if grep -Eq "$NEEDS_GRUB" "$WORK/files"; then
+    if grep -Eq "$NEEDS_GRUB" "$WORK/changed"; then
       update-grub >/dev/null 2>&1 || { cmd_rollback_files; die "GRUB の設定を作り直せなかったので、元に戻しました"; }
     fi
   fi
@@ -152,8 +161,8 @@ cmd_rollback_files() {
   [ -f "$STATE/rollback/files.tar" ] || return 1
   tar -xpf "$STATE/rollback/files.tar" -C "${ROOT:-/}" --overwrite
   while IFS= read -r f; do [ -z "$f" ] || rm -f "${ROOT:-}/$f"; done <"$STATE/rollback/added"
-  if in_real_root; then
-    systemctl daemon-reload || true
+  in_real_root && { systemctl daemon-reload || true; }
+  if rebuilds_boot; then
     # 戻したファイルに initramfs・GRUB の元になるものがあるときだけ、作り直す（時間がかかるため）
     local touched
     touched=$({ tar -tf "$STATE/rollback/files.tar"; cat "$STATE/rollback/added"; } 2>/dev/null)

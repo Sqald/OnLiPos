@@ -23,7 +23,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/stage"
 # OS/rootfs のうち、触ってよい場所に当たるファイルだけを写す（sudoers・Live の印・hostname などは入らない）
-( cd "$os/rootfs" && find . -type f -printf '%P\n' | grep -E "$allowed" | sort ) >"$work/files"
+# GRUB の設定は入れない: 1.1.6 までの端末は、一式に入っているだけで update-grub を動かし、
+# USB から起動している端末では失敗して更新できない。変えるときは、新しいインストールで配る
+( cd "$os/rootfs" && find . -type f -printf '%P\n' | grep -E "$allowed" | grep -v '^etc/default/grub\.d/' | sort ) >"$work/files"
 while IFS= read -r f; do
   mkdir -p "$work/stage/$(dirname "$f")"
   cp -p "$os/rootfs/$f" "$work/stage/$f"
