@@ -98,6 +98,53 @@ void main() {
       });
     });
 
+    testWidgets('一覧で選んだ色・サイズ違いは、行に出て取り消せる', (tester) async {
+      await tester.runAsync(() async {
+        final db = await DatabaseService.instance.database;
+        for (final (id, size) in [(4, 'M'), (5, 'L')]) {
+          await db.insert('products', {
+            ...Product(
+              id: id,
+              code: '490$id',
+              name: 'シャツ $size',
+              price: 1000,
+              taxRate: 10,
+              variantGroup: 'シャツ',
+              variantName: size,
+            ).toMap(),
+            'status': 'active',
+          });
+        }
+        CatalogService.instance.invalidate();
+      });
+      addTearDown(() async {
+        await tester.runAsync(() async {
+          final db = await DatabaseService.instance.database;
+          await db.delete('products', where: 'id IN (4, 5)');
+          CatalogService.instance.invalidate();
+        });
+      });
+      const view = SaleListView(operatorName: '山田', operatorId: 1);
+      await flow.run(tester, view, (settle) async {
+        for (final tiles in [false, true]) {
+          if (tiles) {
+            await tester.tap(find.byTooltip('大きいボタンで表示する'));
+            await settle();
+          }
+          await tester.tap(find.text('シャツ'));
+          await settle();
+          await tester.tap(find.textContaining('L　'));
+          await settle();
+          expect(find.text('シャツ L'), findsOneWidget);
+          expect(find.text('1 点'), findsOneWidget);
+          await tester.tap(find.byTooltip('1つ減らす').first);
+          await settle();
+          expect(find.text('シャツ L'), findsNothing);
+          expect(find.text('0 点'), findsOneWidget);
+        }
+      });
+    });
+
     testWidgets('一覧はカテゴリの階層でたどれ、大きいボタンでも選べる', (tester) async {
       await tester.runAsync(() async {
         final db = await DatabaseService.instance.database;
@@ -211,6 +258,45 @@ void main() {
         await settle();
         expect(flow.to('hold_orders').length, 1);
         expect(find.text('保留番号 5 で保留しました'), findsOneWidget);
+      });
+    });
+
+    testWidgets('一覧の画面でも保留でき、呼び出すと商品が戻る', (tester) async {
+      Map<String, dynamic>? held;
+      flow.respond = (r) {
+        if (!r.url.path.contains('hold_orders')) return null;
+        if (r.method == 'POST') {
+          held = flow.bodyOf(r);
+          return flow.json({'success': true, 'hold_number': 5}, 201);
+        }
+        final entry = {...?held, 'hold_number': 5};
+        return r.method == 'GET'
+            ? flow.json([
+                {...entry, 'created_at': '2026-01-01T10:00:00Z'},
+              ])
+            : flow.json({...entry, 'success': true});
+      };
+      const view = SaleListView(operatorName: '山田', operatorId: 1);
+      await flow.run(tester, view, (settle) async {
+        await typeKeys(tester, '4901');
+        await pressEnter(tester);
+        await settle();
+        await tester.tap(
+          find.byTooltip('保留する').evaluate().isEmpty
+              ? find.text('保留する')
+              : find.byTooltip('保留する'),
+        );
+        await settle();
+        expect(find.text('0 点'), findsOneWidget);
+        await tester.tap(
+          find.byTooltip('保留を呼び出す').evaluate().isEmpty
+              ? find.text('保留を呼び出す')
+              : find.byTooltip('保留を呼び出す'),
+        );
+        await settle();
+        await tester.tap(find.text('担当: 山田').last);
+        await settle();
+        expect(find.text('1 点'), findsOneWidget);
       });
     });
 

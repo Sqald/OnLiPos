@@ -6,7 +6,6 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/ui/common.dart';
-import 'package:onlipos/ui/pad_field.dart';
 import 'package:onlipos/ui/scanner_buffer.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/app_header.dart';
@@ -25,15 +24,13 @@ import 'package:onlipos/sale/sale_extras_api.dart';
 import 'package:onlipos/sale/send_to_api.dart';
 import 'package:onlipos/sale/sale_item.dart';
 import 'package:onlipos/sale/table_order_store.dart';
-import 'package:onlipos/sale/hold_order_store.dart';
 import 'package:onlipos/sale/instore_barcode.dart';
 import 'package:onlipos/ui/app_session.dart';
 import 'package:onlipos/ui/key_bindings.dart';
 import 'package:onlipos/sale/table_order_api.dart';
-import 'package:onlipos/sale/hold_order_api.dart';
+import 'package:onlipos/sale/hold_actions.dart';
 import 'package:onlipos/sale/transfer_order_api.dart';
 import 'package:onlipos/product/product_lookup_api.dart';
-import 'package:onlipos/receipt/receipt_printer.dart';
 import 'package:onlipos/sale/price_edit_dialog.dart';
 import 'package:onlipos/sale/weight_input_dialog.dart';
 
@@ -637,94 +634,32 @@ class _SaleScanViewState extends State<SaleScanView> {
   }
 
   Future<void> _saveHold() async {
-    final details = _pricing.quote(_scannedItems).receiptDetails;
-
-    int holdNumber;
-    try {
-      holdNumber = await HoldOrderApi.createHold(
-        operatorName: widget.operatorName,
-        operatorId: widget.operatorId,
-        totalAmount: _totalAmount,
-        items: _scannedItems,
-      );
-    } catch (_) {
-      // フォールバック：ローカルストア
-      holdNumber = HoldOrderStore().addHold(
-        operatorName: widget.operatorName,
-        operatorId: widget.operatorId,
-        items: _scannedItems,
-        totalAmount: _totalAmount,
-      );
-    }
-
-    if (!mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    unawaited(
-      ReceiptPrinter.printHoldSlip(
-        holdNumber: holdNumber,
-        operatorName: widget.operatorName,
-        totalAmount: _totalAmount,
-        details: details,
-      ).then((result) {
-        if (result == PrintResult.failed && messenger.mounted) {
-          showMessageOn(
-            messenger,
-            '保留番号 $holdNumber で保留しました。保留票は印字できませんでした',
-            MessageType.warning,
-          );
-        }
-      }),
+    await saveHold(
+      context,
+      operatorName: widget.operatorName,
+      operatorId: widget.operatorId,
+      items: _scannedItems,
+      totalAmount: _totalAmount,
+      details: _pricing.quote(_scannedItems).receiptDetails,
     );
-
+    if (!mounted) return;
     setState(() {
       _scannedItems.clear();
       _calculateTotals();
     });
-    showMessage(context, '保留番号 $holdNumber で保留しました', MessageType.success);
     _focusNode.requestFocus();
   }
 
-  void _showHoldRecallDialog() {
-    showDialog(
-      context: context,
-      builder: (_) => _HoldRecallDialog(
-        onConfirmed: (holdNumber) async {
-          RecalledHoldOrder? recalled;
-          try {
-            recalled = await HoldOrderApi.recallHold(holdNumber);
-          } catch (_) {
-            // フォールバック：ローカルストア
-            final localHold = HoldOrderStore().recallHoldWithInfo(holdNumber);
-            if (localHold != null) {
-              recalled = RecalledHoldOrder(
-                holdNumber: localHold.holdNumber,
-                operatorName: localHold.operatorName,
-                operatorId: localHold.operatorId,
-                totalAmount: localHold.totalAmount,
-                items: localHold.items.map((e) => e.copy()).toList(),
-              );
-            }
-          }
-          if (recalled == null) {
-            if (mounted) {
-              showMessage(
-                context,
-                '保留番号 $holdNumber が見つかりません',
-                MessageType.error,
-              );
-            }
-            return;
-          }
-          if (!mounted) return;
-          setState(() {
-            _scannedItems.clear();
-            _scannedItems.addAll(recalled!.items);
-            _calculateTotals();
-          });
-          _focusNode.requestFocus();
-        },
-      ),
-    );
+  Future<void> _showHoldRecallDialog() async {
+    final items = await recallHold(context);
+    if (!mounted) return;
+    if (items != null) {
+      setState(() {
+        _scannedItems.addAll(items);
+        _calculateTotals();
+      });
+    }
+    _focusNode.requestFocus();
   }
 
   // ---- クライアントモード：ホストへ転送 ----------------------------
@@ -815,8 +750,7 @@ class _SaleScanViewState extends State<SaleScanView> {
         _isClient ? _transferToHost() : _subtotal();
       case KeyAction.clear when _scannedItems.isNotEmpty:
         _allClear();
-      case KeyAction.hold
-          when !_isRestaurant && !_isClient && !AppSession.instance.training:
+      case KeyAction.hold when !_isRestaurant && !AppSession.instance.training:
         _holdOrRecall();
       case KeyAction.code:
         _inputCode();
@@ -909,9 +843,7 @@ class _SaleScanViewState extends State<SaleScanView> {
                           onTap: _inputCode,
                         ),
                         // 保留は飲食店モード（卓で預かる）以外で使える
-                        if (!_isRestaurant &&
-                            !_isClient &&
-                            !AppSession.instance.training)
+                        if (!_isRestaurant && !AppSession.instance.training)
                           (
                             icon: _scannedItems.isEmpty
                                 ? Icons.call_received
@@ -1056,139 +988,6 @@ class _SaleScanViewState extends State<SaleScanView> {
           ],
         ),
       ),
-    );
-  }
-}
-
-// ---- 保留呼び出しダイアログ -----------------------------------------
-
-class _HoldRecallDialog extends StatefulWidget {
-  final void Function(int holdNumber) onConfirmed;
-
-  const _HoldRecallDialog({required this.onConfirmed});
-
-  @override
-  State<_HoldRecallDialog> createState() => _HoldRecallDialogState();
-}
-
-class _HoldRecallDialogState extends State<_HoldRecallDialog> {
-  final TextEditingController _controller = TextEditingController();
-  List<HoldOrderEntry> _holds = [];
-  bool _isLoading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadHolds();
-  }
-
-  Future<void> _loadHolds() async {
-    List<HoldOrderEntry> holds = [];
-    try {
-      holds = await HoldOrderApi.getAllHolds();
-    } catch (_) {
-      // フォールバック：ローカルストアから変換
-      holds = HoldOrderStore().allHolds.map((h) {
-        return HoldOrderEntry(
-          holdNumber: h.holdNumber,
-          operatorName: h.operatorName,
-          operatorId: h.operatorId,
-          totalAmount: h.totalAmount,
-          createdAt: h.createdAt,
-        );
-      }).toList();
-    }
-    if (mounted) {
-      setState(() {
-        _holds = holds;
-        _isLoading = false;
-      });
-    }
-  }
-
-  void _confirm() {
-    final num = int.tryParse(_controller.text.trim());
-    if (num == null) return;
-    widget.onConfirmed(num);
-    Navigator.of(context).pop();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('保留を呼び出す'),
-      content: SizedBox(
-        width: 420,
-        child: _isLoading
-            ? const SizedBox(
-                height: 80,
-                child: Center(child: CircularProgressIndicator()),
-              )
-            : SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (_holds.isNotEmpty) ...[
-                      const Text(
-                        '保留中の注文',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: Colors.grey,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      ..._holds.map(
-                        (hold) => Card(
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor: Colors.purple[100],
-                              child: Text(
-                                '${hold.holdNumber}',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.purple[900],
-                                ),
-                              ),
-                            ),
-                            title: Text('担当: ${hold.operatorName}'),
-                            subtitle: Text(
-                              '${yen(hold.totalAmount)}　${hold.createdAt.toLocal().toString().substring(11, 16)}',
-                            ),
-                            onTap: () {
-                              widget.onConfirmed(hold.holdNumber);
-                              Navigator.of(context).pop();
-                            },
-                          ),
-                        ),
-                      ),
-                      const Divider(height: 24),
-                    ],
-                    PadField(
-                      controller: _controller,
-                      title: '保留番号',
-                      autofocus: _holds.isEmpty,
-                      decoration: const InputDecoration(labelText: '保留番号'),
-                      style: const TextStyle(fontSize: 24),
-                      onSubmitted: (_) => _confirm(),
-                    ),
-                  ],
-                ),
-              ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('やめる'),
-        ),
-        ElevatedButton(onPressed: _confirm, child: const Text('呼び出す')),
-      ],
     );
   }
 }
