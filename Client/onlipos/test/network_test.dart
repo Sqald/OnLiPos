@@ -24,6 +24,9 @@ class FakeNmcli {
       ' ::20:WPA2\n';
   String? failWith;
 
+  /// 残っている Wi-Fi の設定の IP（method・addresses・gateway・dns の順）
+  String savedIp = 'auto\n';
+
   /// 前にパスワードを間違えて残った接続の設定
   String profiles =
       'uuid-old:802-11-wireless\n'
@@ -46,6 +49,10 @@ class FakeNmcli {
       out = args.last == 'enp2s0'
           ? 'IP4.ADDRESS[1]:192.168.10.23/24\nIP4.GATEWAY:192.168.10.1\nIP4.DNS[1]:192.168.10.1\n'
           : '';
+    } else if (args.contains(
+      'ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns',
+    )) {
+      out = savedIp;
     } else if (args.contains('ipv4.method')) {
       out = 'auto\n';
     } else if (args.contains('wifi') && args.contains('list')) {
@@ -87,7 +94,7 @@ void main() {
   test('固定 IP は接続の設定を書き換えてつなぎ直す', () async {
     final nm = NetworkManagerClient.instance;
     final wired = (await nm.devices()).first;
-    await nm.setWiredIp(
+    await nm.setIp(
       wired,
       const IpConfig(
         dhcp: false,
@@ -278,6 +285,50 @@ void main() {
     );
   });
 
+  test('Wi-Fi の固定 IP は、つないでいるネットワークの設定を書き換える', () async {
+    fake.devices = 'wlp1s0:wifi:connected:onliposos-wifi-Shop-WiFi\n';
+    final nm = NetworkManagerClient.instance;
+    await nm.setIp(
+      (await nm.devices()).single,
+      const IpConfig(dhcp: false, address: '192.168.10.60'),
+    );
+    expect(
+      fake.calls.firstWhere((c) => c.contains('modify')),
+      containsAllInOrder([
+        'onliposos-wifi-Shop-WiFi',
+        'manual',
+        '192.168.10.60/24',
+      ]),
+    );
+    expect(fake.calls.where((c) => c.contains('add')), isEmpty);
+  });
+
+  test('つなぎ直しても固定 IP は残る（一度失敗しても）', () async {
+    fake.savedIp = 'manual\n192.168.10.60/24\n192.168.10.1\n192.168.10.1\n';
+    final nm = NetworkManagerClient.instance;
+    fake.failWith = 'Secrets were required, but not provided';
+    await expectLater(
+      nm.connectWifi('Shop-WiFi', password: 'bad'),
+      throwsA(isA<NetworkException>()),
+    );
+    fake
+      ..failWith = null
+      ..profiles = ''
+      ..calls.clear();
+    await nm.connectWifi('Shop-WiFi', password: 'secret123');
+    expect(
+      fake.calls.firstWhere((c) => c.contains('add')),
+      containsAllInOrder([
+        'ipv4.method',
+        'manual',
+        'ipv4.addresses',
+        '192.168.10.60/24',
+        'ipv4.gateway',
+        '192.168.10.1',
+      ]),
+    );
+  });
+
   test('IPv4 のアドレスか確かめる', () {
     expect(isIpv4('192.168.1.50'), isTrue);
     expect(isIpv4('192.168.1'), isFalse);
@@ -327,6 +378,14 @@ void main() {
       add,
       containsAllInOrder(['ssid', 'Shop-WiFi', 'wifi-sec.psk', 'secret123']),
     );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('つないでいる Wi-Fi には IP の設定が出る', (tester) async {
+    fake.devices = 'wlp1s0:wifi:connected:onliposos-wifi-Shop-WiFi\n';
+    await pump(tester, const Size(760, 400));
+    await tester.scrollUntilVisible(find.text('Wi-Fi の IP アドレス（wlp1s0）'), 200);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 

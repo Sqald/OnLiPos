@@ -165,6 +165,9 @@ class NetworkManagerClient {
 
   final CommandRunner _run;
 
+  /// 作り直す前の設定にあった固定 IP（SSID ごと）。つなげるまで覚えておく
+  final _staticIps = <String, List<String>>{};
+
   Future<String> _nmcli(List<String> arguments) async {
     final ProcessResult result;
     try {
@@ -338,6 +341,7 @@ class NetworkManagerClient {
       ssid,
       'connection.autoconnect',
       'yes',
+      ...?_staticIps[ssid],
       if (hidden) ...['802-11-wireless.hidden', 'yes'],
       if (eap != null) ...[
         'wifi-sec.key-mgmt',
@@ -352,6 +356,7 @@ class NetworkManagerClient {
     ]);
     try {
       await _nmcli(['--wait', '30', 'connection', 'up', name]);
+      _staticIps.remove(ssid);
     } on NetworkException {
       try {
         await _nmcli(['connection', 'delete', name]);
@@ -385,9 +390,28 @@ class NetworkManagerClient {
         f[0],
       ]);
       if (saved.trim() == ssid) {
+        await _rememberStaticIp(ssid, f[0]);
         await _nmcli(['connection', 'delete', f[0]]);
       }
     }
+  }
+
+  Future<void> _rememberStaticIp(String ssid, String uuid) async {
+    const keys = ['ipv4.method', 'ipv4.addresses', 'ipv4.gateway', 'ipv4.dns'];
+    final out = await _nmcli([
+      '-t',
+      '-g',
+      keys.join(','),
+      'connection',
+      'show',
+      uuid,
+    ]);
+    final values = out.split('\n').map((v) => v.trim()).toList();
+    if (values.first != 'manual') return;
+    _staticIps[ssid] = [
+      for (var i = 0; i < keys.length && i < values.length; i++)
+        if (values[i].isNotEmpty) ...[keys[i], values[i]],
+    ];
   }
 
   /// 有線 LAN の 802.1X 認証を設定する（[eap] が null なら 802.1X をやめる）
@@ -471,9 +495,16 @@ class NetworkManagerClient {
     await _nmcli(['device', 'disconnect', device.name]);
   }
 
-  /// 有線の IP の設定（DHCP / 固定）を変えて、つなぎ直す
-  Future<void> setWiredIp(NetworkDevice device, IpConfig config) async {
-    final connection = await _wiredConnection(device);
+  /// IP の設定（DHCP / 固定）を変えて、つなぎ直す。Wi-Fi はつないでいるネットワークの設定を変える
+  Future<void> setIp(NetworkDevice device, IpConfig config) async {
+    final String connection;
+    if (device.type == NetworkDeviceType.ethernet) {
+      connection = await _wiredConnection(device);
+    } else if (device.connection.isNotEmpty) {
+      connection = device.connection;
+    } else {
+      throw const NetworkException('先に Wi-Fi につないでください。');
+    }
     await _nmcli([
       'connection',
       'modify',
