@@ -141,4 +141,19 @@ echo fine"
 check "触ってよい場所だけの一式は取り込める" 0 "$(rc "$helper" apply "$tmp/ok.tar.zst" "$tmp/ok.sig")"
 check "どの拒否でも、権限のないファイルは増えていない" 0 "$(find "$R/etc" -name 'passwd' -o -name 'evil' | wc -l)"
 
+# initramfs・GRUB の作り直し（update-grub などは失敗する偽物に差し替える）
+check "配る一式に GRUB の設定は入らない（古い端末が update-grub を動かさないように）" 0 "$(tar --zstd -tf "$B" | grep -c '^etc/default/grub')"
+mkdir "$tmp/bin"
+printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/update-grub"; chmod 755 "$tmp/bin/update-grub"
+craft grub 1.3.0 "etc/default/grub.d/onliposos.cfg=GRUB_TIMEOUT=0"
+rebuild() { PATH="$tmp/bin:$PATH" ONLIPOS_TEST_REBUILD=1 rc "$helper" apply "$tmp/grub.tar.zst" "$tmp/grub.sig"; }
+newroot
+check "GRUB の設定が変わり、作り直しに失敗したら戻す" "1 1.0.0" "$(rebuild) $(ver)"
+newroot
+mkdir -p "$R/etc/default/grub.d"; echo "GRUB_TIMEOUT=0" >"$R/etc/default/grub.d/onliposos.cfg"
+check "中身が同じなら、GRUB は作り直さない" "0 1.3.0" "$(rebuild) $(ver)"
+newroot
+touch "$R/etc/onliposos/live"
+check "USB からの起動では、GRUB を作り直さない" "0 1.3.0" "$(rebuild) $(ver)"
+
 [ "$fails" -eq 0 ] && echo "全部通りました" || { echo "失敗 $fails 件"; exit 1; }
