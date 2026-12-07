@@ -57,7 +57,25 @@ static void my_application_activate(GApplication* application) {
   // 画面管理が窓を見分ける名前（表示したときから付けておく）
   gtk_window_set_title(window, title);
 
-  gtk_window_set_default_size(window, 1280, 720);
+  // OnLiPosOS では最初から画面と同じ大きさで作る。1280x720 で描き始めてから画面管理が
+  // 広げると、起動が遅いとき（初回の起動など）に描画が小さいまま左上に残る
+  gint width = 1280;
+  gint height = 720;
+  if (g_getenv("ONLIPOSOS_MODE") != nullptr) {
+    GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+    // 客用表示は2つ目の画面の大きさにする
+    const gboolean second = g_getenv("ONLIPOS_CUSTOMER_DISPLAY") != nullptr &&
+                            gdk_display_get_n_monitors(display) > 1;
+    GdkMonitor* monitor = gdk_display_get_monitor(display, second ? 1 : 0);
+    if (monitor != nullptr) {
+      GdkRectangle geometry;
+      gdk_monitor_get_geometry(monitor, &geometry);
+      width = geometry.width;
+      height = geometry.height;
+    }
+    gtk_window_fullscreen(window);
+  }
+  gtk_window_set_default_size(window, width, height);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
