@@ -20,6 +20,7 @@ import 'package:onlipos/product/product.dart';
 import 'package:onlipos/product/product_image.dart';
 import 'package:onlipos/product/product_repository.dart';
 import 'package:onlipos/sale/cart_pricing.dart';
+import 'package:onlipos/sale/hold_actions.dart';
 import 'package:onlipos/sale/option_select_dialog.dart';
 import 'package:onlipos/sale/payment_view.dart';
 import 'package:onlipos/sale/instore_barcode.dart';
@@ -84,6 +85,12 @@ class _SaleListViewState extends State<SaleListView>
   // 自動値引き・税の端数処理の設定
   CartPricing _pricing = const CartPricing();
   static const bool _eatIn = false;
+
+  bool _holding = false;
+
+  // 保留は飲食店モード（卓で預かる）と練習中以外で使える
+  bool get _canHold =>
+      widget.storeMode != 'restaurant' && !AppSession.instance.training;
 
   String get _query => _searchController.text.trim();
 
@@ -305,9 +312,55 @@ class _SaleListViewState extends State<SaleListView>
         _isClient ? _transferToHost() : _subtotal();
       case KeyAction.clear when _totalItems > 0:
         _allClear();
+      case KeyAction.hold when _canHold:
+        _holdOrRecall();
       case KeyAction.back:
         _leave();
     }
+  }
+
+  // カートが空なら保留を呼び出し、商品があれば保留にする
+  Future<void> _holdOrRecall() async {
+    // 続けて押されても、同じ商品を2回保留しない
+    if (_holding) return;
+    _holding = true;
+    try {
+      final cart = _cartItems;
+      if (cart.isEmpty) {
+        final items = await recallHold(context);
+        if (items != null && mounted) _restore(items);
+        return;
+      }
+      await saveHold(
+        context,
+        operatorName: widget.operatorName,
+        operatorId: widget.operatorId,
+        items: cart,
+        totalAmount: _totalAmount,
+        details: _quote.receiptDetails,
+      );
+      if (mounted) _clearCart();
+    } finally {
+      _holding = false;
+    }
+  }
+
+  // 呼び出した商品をカートに戻す。セットはセットのタブの数量にする
+  void _restore(List<ScannedItem> items) {
+    setState(() {
+      for (final item in items) {
+        final bundle = item.isBundle && item.overridePrice == null
+            ? _bundleItems
+                  .where((b) => b.bundleCode == item.bundleCode)
+                  .firstOrNull
+            : null;
+        if (bundle != null) {
+          bundle.quantity += item.quantity;
+        } else {
+          _cart.add(item);
+        }
+      }
+    });
   }
 
   // 値段を変えていない、ふつうの行
@@ -388,6 +441,7 @@ class _SaleListViewState extends State<SaleListView>
 
   // 追加で作った行（価格変更・量り売り・オプション・値付けラベル）か
   bool _isExtraRow(ScannedItem item) =>
+      item.isBundle ||
       item.overridePrice != null ||
       item.weightGrams != null ||
       item.options.isNotEmpty ||
@@ -691,12 +745,20 @@ class _SaleListViewState extends State<SaleListView>
     }
     if (item.weightGrams != null) return '$name（${item.weightGrams}g）';
     if (item.labelBarcode != null) return '$name（値付けラベル）';
+    // 選んだ色・サイズが、商品名だけでは分からないときは添える
+    final variant = item.product.variantName;
+    if (item.quantity > 0 && variant != null && !name.contains(variant)) {
+      return '$name（$variant）';
+    }
     return name;
   }
 
   // 大きいボタン（タイル）。長押しで値段を変えて登録する
   Widget _buildTile(ScannedItem item) {
-    final quantity = _quantityOf(item.product);
+    // 色・サイズ違いのまとめタイルは数を出さない（選んだ商品は上の行に出る）
+    final quantity = item.product.variantGroup != null
+        ? 0
+        : _quantityOf(item.product);
     final selected = quantity > 0;
     return Card(
       color: selected ? AppColors.primarySoft : null,
@@ -802,18 +864,25 @@ class _SaleListViewState extends State<SaleListView>
   }
 
   Widget _buildProductTab() {
-    final extras = _cart.where(_isExtraRow).toList();
-    final empty = extras.isEmpty && _pageItems.isEmpty;
+    // 下の一覧に数量が出ない行は、上に並べて見えるようにし、取り消せるようにする
+    // （色・サイズ違い、価格変更など、検索やカテゴリで一覧にない商品）
+    final inline = {
+      for (final i in _pageItems)
+        if (i.product.variantGroup == null) i.product.id,
+    };
+    final pinned = _cart
+        .where((i) => _isExtraRow(i) || !inline.contains(i.product.id))
+        .toList();
     return CustomScrollView(
       slivers: [
         SliverToBoxAdapter(child: _buildCategoryBar()),
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
           sliver: SliverList.separated(
-            itemCount: extras.length,
+            itemCount: pinned.length,
             separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
-              final item = extras[index];
+              final item = pinned[index];
               return _buildRow(
                 item: item,
                 quantity: item.quantity,
@@ -825,7 +894,7 @@ class _SaleListViewState extends State<SaleListView>
             },
           ),
         ),
-        if (empty)
+        if (_pageItems.isEmpty)
           SliverFillRemaining(hasScrollBody: false, child: _noResult('商品'))
         else if (_tiles)
           SliverPadding(
@@ -1040,6 +1109,14 @@ class _SaleListViewState extends State<SaleListView>
                               ? null
                               : (_isClient ? _transferToHost : _subtotal),
                           actions: [
+                            if (_canHold)
+                              (
+                                icon: _totalItems == 0
+                                    ? Icons.unarchive_outlined
+                                    : Icons.pause_circle_outline,
+                                label: _totalItems == 0 ? '保留を呼び出す' : '保留する',
+                                onTap: _holdOrRecall,
+                              ),
                             (
                               icon: Icons.delete_sweep_outlined,
                               label: 'すべて取り消す',
