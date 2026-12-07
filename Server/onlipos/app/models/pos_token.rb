@@ -49,7 +49,9 @@ class PosToken < ApplicationRecord
 
   def disabled? = disabled_at.present?
 
-  has_secure_password
+  # 認証した端末はパスワードを消去する（password_digest が空）ので、保存のたびに
+  # パスワードを要求する標準の検証は使わない（停止・停止解除が失敗する）。新規作成時だけ必須にする
+  has_secure_password validations: false
 
   # バリデーション
   validates :password, presence: true, on: :create
