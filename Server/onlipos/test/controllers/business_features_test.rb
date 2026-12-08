@@ -635,6 +635,44 @@ class BusinessFeaturesTest < ActionDispatch::IntegrationTest
     assert_equal [ 1080, 80 ], response.parsed_body["refunds"].first.values_at("total_amount", "tax_amount")
   end
 
+  test "併用払いの返品は返す方法ごとの金額を指定できる" do
+    sale = sell([ line(@food, quantity: 2) ], 2160, payments: [ { method: 0, amount: 1000 }, { method: 1, amount: 1160 } ])
+    body = { receipt_number: sale.receipt_number, details: [ { saledetail_id: sale.saledetails.first.id, quantity: 1 } ] }
+    post "/api/v1/refunds/quote", params: body, headers: @auth, as: :json
+    assert_equal 1080, response.parsed_body["refund_amount"]
+    assert_equal 1080, response.parsed_body["payments"].sum { |p| p["amount"] }
+    assert_equal 0, Refund.count
+
+    post "/api/v1/refunds", params: body.merge(employee_ids: [ @emp.id, @emp2.id ], payments: [ { method: 0, amount: 80 }, { method: 1, amount: 1000 } ]),
+                            headers: @auth, as: :json
+    assert_response :created
+    assert_equal({ "cash" => 80, "card" => 1000 }, Refund.last.refund_payments.group(:method).sum(:amount))
+  end
+
+  test "打ち直しは全額を返金し、返品しない商品の会計を元の金額で登録する" do
+    sale = sell([ line(@food, quantity: 3) ], 3240, payments: [ { method: 0, amount: 1000 }, { method: 1, amount: 2240 } ])
+    @food.update!(price: 2000)
+    post "/api/v1/refunds", params: { receipt_number: sale.receipt_number, mode: "reissue", employee_ids: [ @emp.id, @emp2.id ],
+                                      details: [ { saledetail_id: sale.saledetails.first.id, quantity: 1 } ],
+                                      payments: [ { method: 1, amount: 1080 } ] }, headers: @auth, as: :json
+    assert_response :created
+    new_sale = Sale.find_by!(receipt_number: response.parsed_body.dig("new_sale", "receipt_number"))
+    assert_equal [ 2160, 2 ], [ new_sale.total_amount, new_sale.saledetails.sum(:quantity) ]
+    assert_equal({ "cash" => 1000, "card" => 1160 }, new_sale.sale_payments.group(:method).sum(:amount))
+    assert_equal({ "cash" => 1000, "card" => 2240 }, Refund.last.refund_payments.group(:method).sum(:amount))
+    assert_equal 3240, Refund.last.total_amount
+  end
+
+  test "打ち直しで現金で返す額が現金の支払いを超えるときは、その分を現金で返金して記録する" do
+    sale = sell([ line(@food, quantity: 2) ], 2160, payments: [ { method: 1, amount: 2160 } ])
+    post "/api/v1/refunds", params: { receipt_number: sale.receipt_number, mode: "reissue", employee_ids: [ @emp.id, @emp2.id ],
+                                      details: [ { saledetail_id: sale.saledetails.first.id, quantity: 1 } ],
+                                      payments: [ { method: 0, amount: 1080 } ] }, headers: @auth, as: :json
+    assert_response :created
+    assert_equal({ "cash" => 1080, "card" => 1080 }, Refund.last.refund_payments.group(:method).sum(:amount))
+    assert_equal({ "card" => 1080 }, Sale.last.sale_payments.group(:method).sum(:amount))
+  end
+
   test "Webhookは内部アドレスへ送信せず、署名を付ける" do
     assert_not Webhook.new(user: @user, url: "http://example.com", events: [ "sale.created" ]).valid?
     %w[127.0.0.1 10.1.2.3 169.254.169.254 ::1 ::ffff:127.0.0.1 fd00::1].each { |ip| assert_not Webhook.public_address?(IPAddr.new(ip)), ip }

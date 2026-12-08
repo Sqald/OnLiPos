@@ -62,6 +62,32 @@ class Api::V1::RefundsController < Api::V1::BaseController
     }, status: :ok
   end
 
+  # POST /api/v1/refunds/quote — 登録せずに、返す金額と支払方法ごとの内訳の初期値を返す
+  def quote
+    sale = find_store_sale(params[:receipt_number])
+    return render(json: { success: false, message: "該当する会計が見つかりません" }, status: :not_found) unless sale
+    return render(json: { success: false, message: "取消済みの会計は返品できません" }, status: :unprocessable_entity) if sale.voided?
+
+    details = sale.saledetails.index_by(&:id)
+    items = detail_items
+    if items.empty? || items.any? { |id, _| !details.key?(id) }
+      return render(json: { success: false, message: "返品する明細と数量を指定してください" }, status: :unprocessable_entity)
+    end
+
+    plan = RefundPlan.new(sale, items.map { |id, quantity| [ details[id], quantity ] }, reissue: reissue_mode?)
+    render json: {
+      success: true,
+      reissue: plan.reissue?,
+      refund_amount: plan.net_total,
+      new_total_amount: plan.reissue? ? plan.new_total : nil,
+      payments: method_codes(plan.net_payments),
+      # 支払方法ごとの返金できる上限（現金は上限なし）
+      refundable: method_codes(plan.remaining_paid)
+    }
+  rescue RefundCalculator::Error => e
+    render json: { success: false, message: e.message }, status: :unprocessable_entity
+  end
+
   # 返品・返金を登録。従業員2名以上の認証必須。一個単位で返品可能。
   def create
     receipt_number = params[:receipt_number].to_s.strip
@@ -96,15 +122,8 @@ class Api::V1::RefundsController < Api::V1::BaseController
       return
     end
 
-    # 返品明細: saledetail_id と quantity（返品する個数）
-    detail_items = details_param.map do |d|
-      sid = d[:saledetail_id] || d["saledetail_id"]
-      qty = (d[:quantity] || d["quantity"]).to_i
-      [ sid.to_i, qty ]
-    end
-
-    detail_items = detail_items.reject { |_sid, qty| qty <= 0 }
-    if detail_items.empty?
+    items = detail_items
+    if items.empty?
       render json: { success: false, message: "返品する数量を指定してください" }, status: :bad_request
       return
     end
@@ -112,7 +131,7 @@ class Api::V1::RefundsController < Api::V1::BaseController
     saledetails_by_id = sale.saledetails.index_by(&:id)
     sale_detail_ids   = saledetails_by_id.keys
 
-    if detail_items.any? { |saledetail_id, _qty| !sale_detail_ids.include?(saledetail_id) }
+    if items.any? { |saledetail_id, _qty| !sale_detail_ids.include?(saledetail_id) }
       render json: { success: false, message: "無効な明細IDです" }, status: :unprocessable_entity
       return
     end
@@ -120,14 +139,16 @@ class Api::V1::RefundsController < Api::V1::BaseController
     # 返品明細の妥当性確認・返金額計算・返品レコード作成・在庫戻しを1トランザクションで行う
     refund = nil
     entry = nil
+    reissued = nil
+    plan = nil
     ActiveRecord::Base.transaction do
       # ロック取得後に返品済み数量・取消状態を確認し、同時実行でも二重に返金しないようにする
       sale.lock!
       raise RefundCalculator::Error, "取消済みの会計は返品できません" if sale.voided?
 
-      result = RefundCalculator.new(sale).calculate(
-        detail_items.map { |saledetail_id, quantity| [ saledetails_by_id[saledetail_id], quantity ] }
-      )
+      plan = RefundPlan.new(sale, items.map { |id, quantity| [ saledetails_by_id[id], quantity ] },
+                            reissue: reissue_mode?, requested: requested_payments)
+      result = plan.refund
       breakdowns = result.breakdowns
 
       unless consume_approvals(employees, "refund", "refund:#{sale.receipt_number}")
@@ -173,7 +194,7 @@ class Api::V1::RefundsController < Api::V1::BaseController
         )
       end
 
-      save_refund_payments(refund, sale)
+      plan.save_refund_payments!(refund)
 
       # 在庫は返品された明細・数量分だけ戻す（返金額と在庫の対称性を保つ）
       result.lines.each do |line|
@@ -185,73 +206,59 @@ class Api::V1::RefundsController < Api::V1::BaseController
       Loyalty.apply_refund!(refund)
 
       entry = JournalEntry.create_from_refund!(refund, refund.refund_details)
+
+      if plan.reissue?
+        reserve_local_receipt_sequence
+        reissued = plan.reissue!(pos_token: @current_pos, employee: employees.first, session: session)
+      end
     end
 
     Webhook.publish(sale.user, "refund.created", SalePayload.refund(refund))
+    Webhook.publish(sale.user, "sale.created", SalePayload.sale(reissued.first)) if reissued
     render json: {
       success: true,
       refund_id: refund.id,
       refund_receipt_number: refund.refund_receipt_number,
       total_refund_amount: refund.total_amount,
       payments: refund.refund_payments.map { |p| { method: RefundPayment.defined_enums["method"][p.method], amount: p.amount } },
-      receipt: entry.payload["receipt"] || entry.payload[:receipt]
+      receipt: entry.payload["receipt"] || entry.payload[:receipt],
+      # お客様に返すお金（打ち直しでは、返金額から新しい会計の支払いを引いた額）
+      net_payments: method_codes(plan.net_payments),
+      new_sale: reissued && {
+        receipt_number: reissued.first.receipt_number,
+        total_amount: reissued.first.total_amount,
+        receipt: reissued.last,
+        next_receipt_sequence: @current_pos.reload.next_receipt_sequence
+      }
     }, status: :created
   rescue RefundCalculator::Error => e
     render json: { success: false, message: e.message }, status: :unprocessable_entity
-  rescue ActiveRecord::RecordInvalid => e
+  rescue ActiveRecord::RecordInvalid, ArgumentError => e
     render json: { success: false, message: e.message }, status: :unprocessable_entity
   end
 
   private
 
-  # 返金の決済手段別内訳を保存する。
-  # 端末から payments が送られればそれを使い（元の会計の支払額を超えないこと）、
-  # なければ元の会計の支払比率で按分する（現金以外は残額をまとめて主たる手段に計上）。
-  def save_refund_payments(refund, sale)
-    return if refund.total_amount.zero?
-
-    paid = sale.sale_payments.group(:method).sum(:amount)
-    refunded = RefundPayment.joins(:refund).where(refunds: { sale_id: sale.id }).group(:method).sum(:amount)
-    remaining = paid.to_h { |method, amount| [ method, [ amount - refunded.fetch(method, 0), 0 ].max ] }
-
-    requested_refund_payments(refund, remaining) || allocate_refund_payments(refund, remaining, sale)
+  def find_store_sale(receipt_number)
+    Sale.where(store_id: @current_pos.store_id, user_id: @current_pos.store.user_id)
+        .includes(saledetails: :product)
+        .find_by(receipt_number: receipt_number.to_s.strip)
   end
 
-  def requested_refund_payments(refund, remaining)
+  def reissue_mode? = params[:mode].to_s == "reissue"
+
+  # [[saledetail_id, 返品する数量], ...]（数量が0以下の行は除く）
+  def detail_items
+    Array(params[:details]).map { |d| [ d[:saledetail_id].to_i, d[:quantity].to_i ] }.reject { |_id, quantity| quantity <= 0 }
+  end
+
+  # 端末が指定した返金の内訳（なければ nil）
+  def requested_payments
     raw = params[:payments]
     return unless raw.is_a?(Array) && raw.any?
 
-    rows = raw.map { |p| p.permit(:method, :amount, :external_reference) }
-    unless rows.sum { |p| p[:amount].to_i } == refund.total_amount
-      raise RefundCalculator::Error, "返金の内訳の合計が返金額と一致しません"
-    end
-
-    rows.group_by { |p| RefundPayment.defined_enums["method"].key(p[:method].to_i) }.each do |method, group|
-      # カード等への返金は元の支払額まで。現金での返金は、決済端末で取消できない場合のために上限を設けない
-      if method.nil? || (method != "cash" && group.sum { |p| p[:amount].to_i } > remaining.fetch(method, 0))
-        raise RefundCalculator::Error, "返金方法または返金額が元の会計の支払いと一致しません"
-      end
-    end
-
-    rows.each do |p|
-      refund.refund_payments.create!(method: p[:method].to_i, amount: p[:amount].to_i,
-                                     external_reference: p[:external_reference].presence&.slice(0, 100))
-    end
+    raw.map { |p| p.permit(:method, :amount, :external_reference).to_h.symbolize_keys }
   end
 
-  def allocate_refund_payments(refund, remaining, sale)
-    total = remaining.values.sum
-    if total.zero?
-      refund.refund_payments.create!(method: sale.payment_method_before_type_cast, amount: refund.total_amount)
-      return
-    end
-
-    methods = remaining.select { |_, amount| amount.positive? }.sort_by { |_, amount| amount }
-    left = refund.total_amount
-    methods.each_with_index do |(method, amount), index|
-      share = index == methods.size - 1 ? left : [ (Rational(refund.total_amount * amount, total)).round, left ].min
-      refund.refund_payments.create!(method: method, amount: share) if share.positive?
-      left -= share
-    end
-  end
+  def method_codes(amounts) = amounts.map { |method, amount| { method: PaymentMethods::VALUES[method.to_sym], amount: amount } }
 end

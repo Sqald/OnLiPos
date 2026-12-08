@@ -8,6 +8,9 @@ class Api::V1::BaseController < Api::BaseController
   rescue_from ActiveRecord::RecordNotFound,
               with: -> { render json: { success: false, message: "リソースが見つかりません" }, status: :not_found }
 
+  # オフライン会計で端末が先に採番できる連番の上限（サーバーの次番号からの差）。連番の食い潰しを防ぐ
+  MAX_OFFLINE_SEQUENCE_AHEAD = 10_000
+
   private
 
   # リクエストから POS トークンを取り出し、有効なら @current_pos にセットする。
@@ -72,6 +75,20 @@ class Api::V1::BaseController < Api::BaseController
   def current_register_session
     return @current_register_session if defined?(@current_register_session)
     @current_register_session = @current_pos.register_sessions.open.first
+  end
+
+  # 端末がオフライン会計で先に使った番号（未送信のものを含む）を、オンライン会計に払い出さないようにする。
+  # 払い出すと、あとから届くオフライン会計が番号の重複で登録できなくなる
+  def reserve_local_receipt_sequence
+    local_next = params[:local_next_receipt_sequence].to_i
+    return if local_next <= @current_pos.next_receipt_sequence
+
+    @current_pos.with_lock do
+      current = @current_pos.next_receipt_sequence
+      if local_next.between?(current + 1, current + MAX_OFFLINE_SEQUENCE_AHEAD)
+        @current_pos.update_columns(next_receipt_sequence: local_next)
+      end
+    end
   end
 
   # Authorization: Bearer ヘッダー、または X-POS-Token ヘッダーからトークンを取り出す。
