@@ -193,6 +193,7 @@ Rails.application.routes.draw do
       end
       resources :refunds, only: [ :create ] do
         get :sale_by_receipt, on: :collection
+        post :quote, on: :collection
       end
       get "store_prices", to: "store_prices#index"
       patch "store_prices", to: "store_prices#update"

@@ -13,6 +13,7 @@ import 'package:onlipos/sale/cart_panel.dart';
 import 'package:onlipos/login/employee_auth_dialog.dart';
 import 'package:onlipos/api/pos_api_client.dart';
 import 'package:onlipos/refund/refund_api.dart';
+import 'package:onlipos/refund/refund_confirm_dialog.dart';
 import 'package:onlipos/refund/qr_scan_receipt_view.dart';
 import 'package:onlipos/receipt/receipt_document.dart';
 import 'package:onlipos/receipt/receipt_layout.dart';
@@ -45,6 +46,9 @@ class _ReturnRefundViewState extends State<ReturnRefundView> {
   // 返品する数量（saledetail id -> quantity to return）
   final Map<int, int> _returnQuantities = {};
   bool _submitLoading = false;
+
+  // 全額返金して、返品しない商品を会計し直す
+  bool _reissue = false;
 
   @override
   void dispose() {
@@ -94,6 +98,7 @@ class _ReturnRefundViewState extends State<ReturnRefundView> {
       _saleLoading = true;
       _saleData = null;
       _returnQuantities.clear();
+      _reissue = false;
     });
     final result = await RefundApi.getSaleByReceipt(receipt);
     if (!mounted) return;
@@ -153,6 +158,14 @@ class _ReturnRefundViewState extends State<ReturnRefundView> {
 
   bool get _hasReturnQuantity => _returnQuantities.values.any((q) => q > 0);
 
+  // 返品しない商品が残るか（残らなければ会計し直すものがない）
+  bool get _keepsSomething =>
+      (_saleData?['details'] as List<dynamic>? ?? const []).cast<Map>().any(
+        (d) =>
+            ((d['refundable_quantity'] ?? d['quantity']) as num).toInt() >
+            (_returnQuantities[d['id']] ?? 0),
+      );
+
   // 入力内容を検証したうえで返品をサーバーに登録し、返品レシートを印字する
   Future<void> _submitRefund() async {
     if (!_twoAuthenticated) {
@@ -169,19 +182,53 @@ class _ReturnRefundViewState extends State<ReturnRefundView> {
         details.add({'saledetail_id': entry.key, 'quantity': entry.value});
       }
     }
-    final ok = await confirm(
-      context,
-      title: '${yen(_totalRefundAmount)} を返金しますか？',
-      message: '返品を登録し、返品レシートを印刷します。',
-      okLabel: '返金する',
-      danger: true,
+    final receiptNumber = _receiptNumberController.text.trim();
+    final reissue = _reissue && _keepsSomething;
+    setState(() => _submitLoading = true);
+    final quoted = await RefundApi.quote(
+      receiptNumber: receiptNumber,
+      details: details,
+      reissue: reissue,
     );
-    if (!ok || !mounted) return;
+    if (!mounted) return;
+    setState(() => _submitLoading = false);
+    List<({int method, int amount})>? split;
+    if (quoted['success'] == true && quoted['refund_amount'] != null) {
+      split = await showRefundConfirmDialog(
+        context,
+        RefundQuote.fromJson(quoted),
+      );
+      if (split == null || !mounted) return;
+    } else if (reissue) {
+      showMessage(
+        context,
+        quoted['message']?.toString() ?? '会計し直しの金額を確認できませんでした',
+        MessageType.error,
+      );
+      return;
+    } else {
+      // 見積もりのない以前のサーバーでは、内訳はサーバーが決める
+      final ok = await confirm(
+        context,
+        title: '${yen(_totalRefundAmount)} を返金しますか？',
+        message: '返品を登録し、返品レシートを印刷します。',
+        okLabel: '返金する',
+        danger: true,
+      );
+      if (!ok || !mounted) return;
+    }
     setState(() => _submitLoading = true);
     final result = await RefundApi.createRefund(
-      receiptNumber: _receiptNumberController.text.trim(),
+      receiptNumber: receiptNumber,
       employeeIds: _employeeIds.whereType<int>().toList(),
       details: details,
+      payments: split,
+      reissue: reissue,
+      localNextReceiptSequence: reissue
+          ? int.tryParse(
+              await const SecureStore().read(key: 'NextReceiptSequence') ?? '',
+            )
+          : null,
     );
     if (!mounted) return;
     setState(() => _submitLoading = false);
@@ -203,7 +250,18 @@ class _ReturnRefundViewState extends State<ReturnRefundView> {
             amount: (p['amount'] as num?)?.toInt() ?? 0,
           ),
       ];
-      final hadCash = payments.any((p) => p.method == 0);
+      // お客様との間で動くお金（打ち直しでは返金額と異なる）
+      final net = [
+        for (final p
+            in (result['net_payments'] as List<dynamic>?)?.cast<Map>() ??
+                const <Map>[])
+          (
+            method: (p['method'] as num).toInt(),
+            amount: (p['amount'] as num).toInt(),
+          ),
+      ];
+      final handed = result['net_payments'] == null ? payments : net;
+      final hadCash = handed.any((p) => p.method == 0 && p.amount > 0);
       final receipt =
           result['receipt'] as ReceiptDocument? ??
           await _localReceipt(result, payments);
@@ -212,23 +270,37 @@ class _ReturnRefundViewState extends State<ReturnRefundView> {
         drawer: hadCash,
       );
 
+      var failed = printed == PrintResult.failed;
+      final newSale = result['new_sale'] as Map<String, dynamic>?;
+      if (newSale != null) {
+        final next = newSale['next_receipt_sequence'];
+        if (next != null) {
+          await const SecureStore().write(
+            key: 'NextReceiptSequence',
+            value: '$next',
+          );
+        }
+        final reprinted = await ReceiptPrinter.printReceipt(
+          newSale['receipt'] as ReceiptDocument,
+        );
+        failed = failed || reprinted == PrintResult.failed;
+      }
+
       if (!mounted) return;
-      final summary = payments
+      final summary = handed
           .map(
             (p) => '${ReceiptLayout.paymentLabel(p.method)} ${yen(p.amount)}',
           )
           .join('、');
-      final failed = printed == PrintResult.failed;
       showMessage(
         context,
         '返品・返金を登録しました。返金: $summary'
-        '${failed ? '\n返品レシートは印字できませんでした。「ジャーナル」から印字できます' : ''}',
+        '${newSale == null ? '' : '\n残りの商品を ${yen(newSale['total_amount'] as num?)} で会計し直しました'}'
+        '${failed ? '\nレシートを印字できませんでした。「ジャーナル」から印字できます' : ''}',
         failed ? MessageType.warning : MessageType.success,
       );
 
-      // サーバーが返品数量分だけ在庫・売上を調整するため、
-      // 未返品分の再会計は不要（元の会計が残数量分そのまま有効）。
-      // 残数量はサーバー側で管理され、後から追加の返品も可能。
+      // 返品分だけの返金では元の会計の残りがそのまま有効（後から追加で返品できる）
       setState(() {
         _saleData = null;
         _returnQuantities.clear();
@@ -412,6 +484,15 @@ class _ReturnRefundViewState extends State<ReturnRefundView> {
                   for (final d in _saleData!['details'] as List<dynamic>)
                     _detailRow(d as Map),
                   const Divider(height: 24),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('全額返金して、残りの商品を会計し直す'),
+                    subtitle: const Text('返品しない商品だけの新しいレシートを出します'),
+                    value: _reissue && _keepsSomething,
+                    onChanged: _keepsSomething
+                        ? (v) => setState(() => _reissue = v)
+                        : null,
+                  ),
                   LabelValue(
                     '返金する金額',
                     yen(_totalRefundAmount),

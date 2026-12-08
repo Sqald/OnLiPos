@@ -4,8 +4,6 @@ class Api::V1::SalesController < Api::V1::BaseController
   # 冪等キー（client_request_id）として受け付ける形式（UUID 等の英数字・ハイフン）
   CLIENT_REQUEST_ID_FORMAT = /\A[0-9A-Za-z-]{8,64}\z/
 
-  # オフライン会計で端末が先に採番できる連番の上限（サーバーの次番号からの差）。連番の食い潰しを防ぐ
-  MAX_OFFLINE_SEQUENCE_AHEAD = 10_000
 
   # 会計を受け付けられない理由（端末側が対応を分岐できるよう code を付ける）
   class RejectedSale < StandardError
@@ -417,20 +415,6 @@ class Api::V1::SalesController < Api::V1::BaseController
       next_receipt_sequence: @current_pos.reload.next_receipt_sequence,
       receipt: JournalEntry.sale.where(pos_token_id: sale.pos_token_id).find_by(receipt_number: sale.receipt_number)&.payload&.dig("receipt")
     }, status: :ok
-  end
-
-  # 端末がオフライン会計で先に使った番号（未送信のものを含む）を、オンライン会計に払い出さないようにする。
-  # 払い出すと、あとから届くオフライン会計が番号の重複で登録できなくなる
-  def reserve_local_receipt_sequence
-    local_next = params[:local_next_receipt_sequence].to_i
-    return if local_next <= @current_pos.next_receipt_sequence
-
-    @current_pos.with_lock do
-      current = @current_pos.next_receipt_sequence
-      if local_next.between?(current + 1, current + MAX_OFFLINE_SEQUENCE_AHEAD)
-        @current_pos.update_columns(next_receipt_sequence: local_next)
-      end
-    end
   end
 
   # create アクション用のストロングパラメータ

@@ -83,6 +83,7 @@ void main() {
         await tester.tap(find.byTooltip('1つ増やす'));
         await settle();
         await tester.ensureVisible(find.text('返品・返金する'));
+        await tester.pump();
         await tester.tap(find.text('返品・返金する'));
         await settle();
         await tester.tap(find.text('返金する'));
@@ -90,6 +91,90 @@ void main() {
         expect(find.textContaining('返金: 現金 ¥150'), findsOneWidget);
         final body = flow.bodyOf(flow.to('/refunds').single);
         expect(body['employee_ids'], [11, 12]);
+      });
+    });
+
+    testWidgets('併用払いは返す方法ごとの金額を直して、会計し直せる', (tester) async {
+      flow.respond = (r) => switch (r.url.path.split('/').last) {
+        'sale_by_receipt' => {
+          'success': true,
+          'sale': {'id': 1, 'receipt_number': 'R-1', 'total_amount': 300},
+          'details': [
+            {
+              'id': 9,
+              'product_name': '鮭おにぎり',
+              'quantity': 2,
+              'refundable_quantity': 2,
+              'unit_price': 150,
+              'refund_amounts': [150, 300],
+            },
+          ],
+        },
+        'quote' => {
+          'success': true,
+          'refund_amount': 150,
+          'new_total_amount': 150,
+          'payments': [
+            {'method': 1, 'amount': 150},
+          ],
+          'refundable': [
+            {'method': 0, 'amount': 100},
+            {'method': 1, 'amount': 200},
+          ],
+        },
+        'refunds' => {
+          'success': true,
+          'refund_receipt_number': 'REFUND-R-1',
+          'total_refund_amount': 300,
+          'payments': [
+            {'method': 1, 'amount': 300},
+          ],
+          'net_payments': [
+            {'method': 0, 'amount': 50},
+            {'method': 1, 'amount': 100},
+          ],
+          'receipt': {...saleReceipt(300), 'kind': 'refund'},
+          'new_sale': {
+            'receipt_number': 'R-2',
+            'total_amount': 150,
+            'next_receipt_sequence': 3,
+            'receipt': saleReceipt(150),
+          },
+        },
+        _ => null,
+      };
+      await flow.run(tester, const ReturnRefundView(), (settle) async {
+        await tester.tap(find.text('1人目を確認する'));
+        await authenticate(tester, settle, '11');
+        await tester.tap(find.text('2人目を確認する'));
+        await authenticate(tester, settle, '12');
+        await typeInto(tester, keyField('レシート番号'), 'R-1');
+        await pressEnter(tester);
+        await settle();
+        await tester.tap(find.byTooltip('1つ増やす'));
+        await settle();
+        await tester.ensureVisible(find.text('全額返金して、残りの商品を会計し直す'));
+        await tester.pump();
+        await tester.tap(find.text('全額返金して、残りの商品を会計し直す'));
+        await settle();
+        await tester.ensureVisible(find.text('返品・返金する'));
+        await tester.pump();
+        await tester.tap(find.text('返品・返金する'));
+        await settle();
+        await typeInto(tester, keyField('カードで返す金額'), '100');
+        await settle();
+        expect(find.text('あと ¥50'), findsOneWidget);
+        await typeInto(tester, keyField('現金で返す金額'), '50');
+        await settle();
+        await tester.tap(find.text('返金する'));
+        await settle();
+        expect(find.textContaining('¥150 で会計し直しました'), findsOneWidget);
+        final body = flow.bodyOf(flow.to('/refunds').single);
+        expect(body['mode'], 'reissue');
+        expect(body['payments'], [
+          {'method': 0, 'amount': 50},
+          {'method': 1, 'amount': 100},
+        ]);
       });
     });
 

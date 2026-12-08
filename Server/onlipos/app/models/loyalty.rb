@@ -3,7 +3,7 @@ module Loyalty
   module_function
 
   # 会計: 利用ポイントの消費・掛売の計上・ポイントの付与
-  def apply_sale!(sale, payments)
+  def apply_sale!(sale, payments, visit: true)
     used = amount_of(payments, "points")
     credit = amount_of(payments, "house_account")
     customer = sale.customer
@@ -16,6 +16,8 @@ module Loyalty
     earned = earnable_points(sale, used)
     customer.add_points!(earned, kind: :earned, sale: sale)
     sale.update_columns(points_earned: earned)
+    return unless visit
+
     Customer.where(id: customer.id).update_all([ "visits_count = visits_count + 1, last_visited_at = ?", sale.sold_at ])
   rescue Customer::InsufficientPoints, Customer::CreditNotAllowed => e
     raise ArgumentError, e.message
