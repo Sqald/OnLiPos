@@ -628,6 +628,13 @@ class BusinessFeaturesTest < ActionDispatch::IntegrationTest
     assert_response :unauthorized
   end
 
+  test "外部APIの返品には税額が含まれる" do
+    refund(sell([ line(@food) ], 1080))
+    key = @user.api_keys.create!(name: "連携", scopes: [ "sales:read" ])
+    get "/api/external/v1/refunds", headers: { "Authorization" => "Bearer #{key.token}" }
+    assert_equal [ 1080, 80 ], response.parsed_body["refunds"].first.values_at("total_amount", "tax_amount")
+  end
+
   test "Webhookは内部アドレスへ送信せず、署名を付ける" do
     assert_not Webhook.new(user: @user, url: "http://example.com", events: [ "sale.created" ]).valid?
     %w[127.0.0.1 10.1.2.3 169.254.169.254 ::1 ::ffff:127.0.0.1 fd00::1].each { |ip| assert_not Webhook.public_address?(IPAddr.new(ip)), ip }

@@ -18,7 +18,7 @@ module SalePayload
   def refund(refund)
     {
       id: refund.id, refund_receipt_number: refund.refund_receipt_number, sale_id: refund.sale_id, store_id: refund.store_id,
-      business_date: refund.business_date, refunded_at: refund.refunded_at&.iso8601, total_amount: refund.total_amount,
+      business_date: refund.business_date, refunded_at: refund.refunded_at&.iso8601, total_amount: refund.total_amount, tax_amount: refund.tax_amount,
       details: refund.refund_details.map { |d| { product_id: d.product_id, product_name: d.product_name, quantity: d.quantity, subtotal: d.subtotal } },
       payments: refund.refund_payments.map { |p| { method: p.method, amount: p.amount } }
     }
