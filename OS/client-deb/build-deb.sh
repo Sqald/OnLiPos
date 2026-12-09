@@ -1,9 +1,10 @@
 #!/bin/bash
 # OnLiPos Client の Linux 版（flutter build linux の bundle）を .deb にする。
-#   OS/client-deb/build-deb.sh <bundle のディレクトリ> <版> <出力する .deb>
+#   OS/client-deb/build-deb.sh <bundle のディレクトリ> <版> <出力する .deb> [amd64|arm64]
 # /opt/onlipos に入り、/usr/bin/onlipos で起動する。
 set -euo pipefail
-bundle=$1 version=$2 out=$3
+bundle=$1 version=$2 out=$3 arch=${4:-amd64}
+case "$arch" in amd64 | arm64) ;; *) echo "CPU は amd64 か arm64 です: $arch" >&2; exit 2 ;; esac
 pkg=$(mktemp -d)
 trap 'rm -rf "$pkg"' EXIT
 
@@ -27,7 +28,7 @@ DESKTOP
 cat >"$pkg/DEBIAN/control" <<CONTROL
 Package: onlipos-client
 Version: $version
-Architecture: amd64
+Architecture: $arch
 Maintainer: OnLiPos <noreply@onlipos.invalid>
 Depends: libgtk-3-0t64 | libgtk-3-0, libsecret-1-0, libsqlite3-0, libstdc++6, libx11-6, libxi6
 Section: misc

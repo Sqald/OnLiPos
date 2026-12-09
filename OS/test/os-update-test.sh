@@ -46,13 +46,17 @@ check "一式が作られる" 1 "$([ -s "$B" ] && [ -s "$B.sig" ] && echo 1 || e
 check "sudoers・Live の印・hosts は入らない" 0 "$(tar --zstd -tf "$B" | grep -cE 'sudoers|etc/onliposos/live|etc/hosts|etc/hostname')"
 check "版のファイルが入る" 1 "$(tar --zstd -tf "$B" | grep -c '^etc/onliposos-release$')"
 check "ISO に入れる版のファイルと同じ書き方" 1 "$(
-  expected=$(sed -n '/onliposos-release" <<EOF/,/^EOF$/p' "$here/../build.sh" | sed '1d;$d' | sed 's/\$VERSION/1.1.0/')
+  expected=$(sed -n '/onliposos-release" <<EOF/,/^EOF$/p' "$here/../build-common.sh" | sed '1d;$d' | sed 's/\$VERSION/1.1.0/')
   actual=$(tar --zstd -xOf "$B" etc/onliposos-release)
   [ "$expected" = "$actual" ] && echo 1 || echo 0
 )"
 
 # 作る側が、ほかの案内の項目を引き継げる
 echo fake >"$tmp/c.deb"
+echo fake-arm >"$tmp/c-arm64.deb"
+"$here/../update/make-manifest.sh" --out "$tmp/ma" --key "$tmp/key.pem" --client-deb "$tmp/c.deb" --client-version 1.4.0 --client-url https://e.com/c.deb --client-arm64-deb "$tmp/c-arm64.deb" --client-arm64-url https://e.com/c-arm64.deb >/dev/null
+"$here/../update/make-manifest.sh" --out "$tmp/mb" --key "$tmp/key.pem" --os-bundle "$B" --os-version 1.1.0 --os-url https://e.com/os.tar.zst --merge-from "$tmp/ma/update-manifest.json" >/dev/null
+check "arm64 の Client の項目も別の .deb として入り、引き継がれる" "https://e.com/c.deb https://e.com/c-arm64.deb 1.1.0" "$(python3 -c "import json;m=json.load(open('$tmp/mb/update-manifest.json'));print(m['client']['url'], m['client_arm64']['url'], m['os']['version'])")"
 "$here/../update/make-manifest.sh" --out "$tmp/m1" --key "$tmp/key.pem" --client-deb "$tmp/c.deb" --client-version 1.4.0 --client-url https://e.com/c.deb >/dev/null
 "$here/../update/make-manifest.sh" --out "$tmp/m2" --key "$tmp/key.pem" --os-bundle "$B" --os-version 1.1.0 --os-url https://e.com/os.tar.zst --merge-from "$tmp/m1/update-manifest.json" >/dev/null
 check "OS だけ配ると、Client の項目は前の案内から引き継ぐ" "1.4.0 1.1.0" "$(python3 -c "import json;m=json.load(open('$tmp/m2/update-manifest.json'));print(m['client']['version'], m['os']['version'])")"

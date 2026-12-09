@@ -22,6 +22,17 @@ import 'update_manifest.dart';
 
 typedef Runner = Future<ProcessResult> Function(String exe, List<String> args);
 
+/// この端末の CPU を Debian の呼び方（`amd64` / `arm64`）で返す
+String hostArchitecture() {
+  try {
+    final m = '${Process.runSync('uname', ['-m']).stdout}'.trim();
+    if (m == 'aarch64' || m == 'arm64') return 'arm64';
+  } on Object {
+    // 調べられないときは amd64（これまでの配布と同じ）
+  }
+  return 'amd64';
+}
+
 enum UpdateStatus { upToDate, available, needsNewerOs }
 
 class UpdateCheck {
@@ -44,7 +55,9 @@ class ClientUpdater {
     String? publicKey,
     Uri? manifestUrl,
     Runner? run,
-  }) : _root = (appDir ?? defaultAppDir()).path,
+    String? architecture,
+  }) : architecture = architecture ?? hostArchitecture(),
+       _root = (appDir ?? defaultAppDir()).path,
        manifestUrl = manifestUrl ?? defaultUrl(),
        _run = run ?? Process.run {
     _manifests = ManifestClient(
@@ -58,6 +71,9 @@ class ClientUpdater {
   /// いま動いている Client の版
   final String currentVersion;
   final String osVersion;
+
+  /// この端末の CPU（`amd64` / `arm64`）。合う .deb だけを取り込む
+  final String architecture;
   final Uri manifestUrl;
   late final ManifestClient _manifests;
   final String _root;
@@ -119,7 +135,7 @@ class ClientUpdater {
   /// 配布元の案内を取り、署名を確かめて、いまの版と比べる
   Future<UpdateCheck> check() async {
     final manifest = await _manifests.fetch();
-    final asset = manifest.client;
+    final asset = manifest.clientFor(architecture);
     if (asset == null) {
       return UpdateCheck(UpdateStatus.upToDate, manifest, null);
     }
@@ -165,6 +181,11 @@ class ClientUpdater {
       final result = await _run('dpkg-deb', ['-x', deb.path, out.path]);
       if (result.exitCode != 0) {
         throw const UpdateException('ダウンロードしたファイルを開けません');
+      }
+      final info = await _run('dpkg-deb', ['-f', deb.path, 'Architecture']);
+      final debArch = '${info.stdout}'.trim();
+      if (info.exitCode != 0 || (debArch != architecture && debArch != 'all')) {
+        throw UpdateException('この端末（$architecture）用の Client ではありません（$debArch）');
       }
       final bundle = Directory('${out.path}/opt/onlipos');
       if (!await File('${bundle.path}/onlipos').exists()) {

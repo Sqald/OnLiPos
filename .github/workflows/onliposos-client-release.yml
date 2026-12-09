@@ -3,7 +3,7 @@ name: OnLiPosOS Client update
 # OnLiPosOS の端末へ、Client だけの更新を配る（端末の「設定 > ソフトウェアの更新」が取りに来る）。
 #   git tag onliposos-client-v1.4.0 && git push origin onliposos-client-v1.4.0
 #   （Client/onlipos/pubspec.yaml の version の「+」より前と同じ版にすること）
-# Linux 版をビルドして .deb にし、更新の案内（update-manifest.json）に署名して Release に置く。
+# Linux 版（amd64 と arm64）をビルドして .deb にし、更新の案内（update-manifest.json）に署名して Release に置く。
 #   - 版ごとの Release（onliposos-client-v<版>）: .deb と案内
 #   - 固定の Release「onliposos-update」: 端末が見に来る最新の案内（毎回置き直す）
 # 署名の秘密鍵は GitHub の Secrets「ONLIPOS_UPDATE_SIGNING_KEY」（OS/update/README.md）。
@@ -16,10 +16,76 @@ permissions:
   contents: read
 
 jobs:
-  release:
-    name: Build and publish the Client update
+  # Linux 版を CPU ごとにビルドして .deb にする（arm64 は GitHub の arm64 の機械でそのまま作る）
+  build:
+    name: Build the Client (.deb, ${{ matrix.arch }})
     # 重い（Linux のビルド）ので、無料で動く Public でだけ動かす
     if: github.repository == 'Sqald/OnLiPos'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            bundle: x64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            bundle: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the version
+        run: |
+          full=$(sed -n 's/^version: *//p' Client/onlipos/pubspec.yaml)
+          version=${full%%+*}
+          [ "${GITHUB_REF_NAME#onliposos-client-v}" = "$version" ] \
+            || { echo "::error::タグ (${GITHUB_REF_NAME}) と pubspec.yaml の版 ($version) が違います"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "FULL_VERSION=$full" >> "$GITHUB_ENV"
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgtk-3-dev libsecret-1-dev libx11-dev libxi-dev
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        if: matrix.arch == 'amd64'
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+
+      # Flutter は Linux arm64 向けの配布（SDK のアーカイブ）がないので、同じ版（3.50.1）のタグを git で取り、
+      # Dart SDK とエンジンは arm64 の機械の Flutter が初回に自分で取る
+      - name: Install Flutter 3.50.1 (arm64)
+        if: matrix.arch == 'arm64'
+        run: |
+          git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$HOME/flutter"
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+          "$HOME/flutter/bin/flutter" --version
+
+      - name: Build Linux
+        working-directory: Client/onlipos
+        run: |
+          flutter pub get
+          flutter build linux --release
+
+      - name: Package .deb
+        run: |
+          mkdir -p dist
+          OS/client-deb/build-deb.sh "Client/onlipos/build/linux/${{ matrix.bundle }}/release/bundle" "$FULL_VERSION" "dist/onlipos-client_${VERSION}_${{ matrix.arch }}.deb" ${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: client-deb-${{ matrix.arch }}
+          path: dist/
+          retention-days: 1
+
+  release:
+    name: Sign and publish the Client update
+    if: github.repository == 'Sqald/OnLiPos'
+    needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -32,33 +98,14 @@ jobs:
         run: |
           full=$(sed -n 's/^version: *//p' Client/onlipos/pubspec.yaml)
           version=${full%%+*}
-          [ "${GITHUB_REF_NAME#onliposos-client-v}" = "$version" ] \
-            || { echo "::error::タグ (${GITHUB_REF_NAME}) と pubspec.yaml の版 ($version) が違います"; exit 1; }
           OS/update/ci-key.sh "$RUNNER_TEMP/update-key.pem" || { echo "::error::署名の鍵を使えません（OS/update/README.md）"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "FULL_VERSION=$full" >> "$GITHUB_ENV"
 
-      - name: Install Linux build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libgtk-3-dev libsecret-1-dev libx11-dev libxi-dev
-
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          channel: stable
-          flutter-version: 3.50.1
-          cache: true
-
-      - name: Build Linux
-        working-directory: Client/onlipos
-        run: |
-          flutter pub get
-          flutter build linux --release
-
-      - name: Package .deb
-        run: |
-          mkdir -p dist
-          OS/client-deb/build-deb.sh Client/onlipos/build/linux/x64/release/bundle "$FULL_VERSION" "dist/onlipos-client_${VERSION}_amd64.deb"
+          pattern: client-deb-*
+          merge-multiple: true
+          path: dist
 
       - name: Sign the update manifest
         env:
@@ -67,13 +114,16 @@ jobs:
         run: |
           min_os=$(tr -d '[:space:]' < OS/update/client-min-os.txt 2>/dev/null || true)
           notes=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | head -c 400)
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
           # OS の項目は、いま配っている案内から引き継ぐ
           gh release download onliposos-update -p update-manifest.json -D prev 2>/dev/null || true
           merge=()
           [ ! -f prev/update-manifest.json ] || merge=(--merge-from prev/update-manifest.json)
           OS/update/make-manifest.sh --out dist --key "$RUNNER_TEMP/update-key.pem" "${merge[@]}" \
             --client-deb "dist/onlipos-client_${VERSION}_amd64.deb" --client-version "$VERSION" \
-            --client-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/onlipos-client_${VERSION}_amd64.deb" \
+            --client-url "$base/onlipos-client_${VERSION}_amd64.deb" \
+            --client-arm64-deb "dist/onlipos-client_${VERSION}_arm64.deb" \
+            --client-arm64-url "$base/onlipos-client_${VERSION}_arm64.deb" \
             ${min_os:+--min-os "$min_os"} --notes "$notes"
           rm -f "$RUNNER_TEMP/update-key.pem"
 
@@ -85,7 +135,7 @@ jobs:
           tag=${GITHUB_REF_NAME}
           gh release create "$tag" --title "OnLiPosOS Client $VERSION" \
             --notes "OnLiPosOS の端末の「設定 > ソフトウェアの更新」から入れる Client の更新です。直接入れるものではありません。" \
-            dist/onlipos-client_${VERSION}_amd64.deb dist/update-manifest.json dist/update-manifest.json.sig
+            dist/onlipos-client_${VERSION}_amd64.deb dist/onlipos-client_${VERSION}_arm64.deb dist/update-manifest.json dist/update-manifest.json.sig
           # 端末が見に来る最新の案内。プレリリースにして、GitHub の「最新のリリース」にはしない
           gh release view onliposos-update >/dev/null 2>&1 || gh release create onliposos-update --prerelease \
             --title "OnLiPosOS update channel" \

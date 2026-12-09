@@ -80,8 +80,23 @@ case "$disk" in *[0-9]) dev=${disk}p$num ;; *) dev=$disk$num ;; esac
 # - 管理情報（inode の表）を後回しにすると、起動したあと裏で何十分も書き続け、遅い USB メモリでは
 #   ほかの書き込み（Client の画面の描画など）が止まる。管理情報を減らし（256KB に1つ）、ここで書き終える
 message "保存用の領域を初期化しています（1分ほどかかります）…"
-run_with_progress "保存用の領域を初期化しています" mkfs.ext4 -q -F -i 262144 -J size=32 -E nodiscard,lazy_itable_init=0,lazy_journal_init=0 -L "$LABEL" "$dev" \
-  || fail "保存用の領域を初期化できません。"
+# 作ったばかりの領域は、udev などが中身を調べている間は「使用中」で初期化を断られる（動きの遅い機械で起きる）。
+# 調べ終わるのを待って、数回やり直す
+formatted=""
+for attempt in 1 2 3 4 5 6; do
+  if run_with_progress "保存用の領域を初期化しています" mkfs.ext4 -q -F -i 262144 -J size=32 -E nodiscard,lazy_itable_init=0,lazy_journal_init=0 -L "$LABEL" "$dev"; then
+    formatted=1
+    break
+  fi
+  echo "初期化を断られました（$attempt 回目）。少し待ってやり直します" >&2
+  udevadm settle --timeout=30 || true
+  sleep 5
+done
+if [ -z "$formatted" ]; then
+  # 調べるための記録（試験の記録に残る）
+  { lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINT "$disk"; grep "^$disk" /proc/mounts; ls -l "/sys/class/block/${dev#/dev/}/holders" 2>&1; } >&2 || true
+  fail "保存用の領域を初期化できません。"
+fi
 message "保存の設定を書いています…"
 mnt=$(mktemp -d)
 mount "$dev" "$mnt" || fail "保存用の領域を開けません。"

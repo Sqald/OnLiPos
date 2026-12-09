@@ -1,4 +1,8 @@
 # OnLiPosOS に入れる Debian 13（trixie）のパッケージ（おすすめパッケージは入れない）
+# どの種類にも入れる共通の分。ほかに build.sh が、作るもの（ISO / Raspberry Pi）と CPU に合わせて
+#   packages-iso.txt（USB 起動・インストーラー）/ packages-pcfirmware.txt（PC 用のファームウェア）/
+#   packages-amd64.txt / packages-arm64.txt（ISO の CPU ごと）/ packages-rpi.txt（Raspberry Pi の SD イメージ）
+# を足す
 
 # 起動・カーネル
 systemd
@@ -6,55 +10,29 @@ systemd-sysv
 systemd-timesyncd
 # 異常終了したときの記録（調べるための起動で USB に書き出す）
 systemd-coredump
-systemd-cryptsetup
 udev
 dbus
 polkitd
-linux-image-amd64
 initramfs-tools
 zstd
-intel-microcode
-amd64-microcode
 
 # ハードウェアのファームウェア（Wi-Fi・グラフィック・有線 LAN）
 firmware-linux-free
 firmware-misc-nonfree
-firmware-intel-graphics
-firmware-amd-graphics
 firmware-realtek
-firmware-iwlwifi
 firmware-atheros
 firmware-mediatek
 firmware-brcm80211
 
-# お試し起動（インストール時に外す）
-live-boot
-live-boot-initramfs-tools
-
 # 起動ロゴ・ブートローダー
 plymouth
 plymouth-themes
-grub-efi-amd64
-grub-efi-amd64-signed
-shim-signed
-grub-pc-bin
-efibootmgr
 
 # ディスク（暗号化・btrfs）とインストーラー
-cryptsetup
-cryptsetup-initramfs
-clevis
-clevis-luks
-clevis-tpm2
-clevis-initramfs
-tpm2-tools
-btrfs-progs
-mdadm
 dosfstools
 e2fsprogs
 gdisk
 parted
-squashfs-tools
 util-linux
 sudo
 

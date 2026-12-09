@@ -1,0 +1,37 @@
+#!/bin/sh
+# Raspberry Pi の SD イメージ用: 初回の起動で、ルートの領域を SD カードいっぱいまで広げる。
+# イメージは小さく作ってあるので（書き込みが速く、小さい SD にも書ける）、そのままでは SD の残りが使えない。
+# 広げたら /etc/onliposos/growroot（印）を消し、次からは何もしない。
+# 失敗しても起動は止めない（そのときは印を残し、次の起動でもう一度試す）。
+set -u
+marker=/etc/onliposos/growroot
+[ -e "$marker" ] || exit 0
+
+log() { echo "growroot: $*"; }
+
+src=$(findmnt -no SOURCE / 2>/dev/null || true)
+src=$(readlink -f "$src" 2>/dev/null || true)
+name=${src#/dev/}
+if [ -z "$src" ] || [ ! -r "/sys/class/block/$name/partition" ]; then
+  log "ルートがディスクの領域ではないので、広げません（$src）"
+  rm -f "$marker"
+  exit 0
+fi
+num=$(cat "/sys/class/block/$name/partition")
+disk=/dev/$(basename "$(readlink -f "/sys/class/block/$name/..")")
+
+# 領域の表の終わりまで広げる（MBR / GPT どちらでも。使用中でも表だけ書き換える）
+if ! echo ', +' | sfdisk --quiet --no-reread --no-tell-kernel -N "$num" "$disk"; then
+  log "領域の表を書き換えられませんでした（$disk の $num）"
+  exit 0
+fi
+partx -u --nr "$num" "$disk" || { log "広げた領域を OS に知らせられませんでした"; exit 0; }
+# ext4 は使いながら広げられる
+if resize2fs "$src"; then
+  size=$(( $(blockdev --getsize64 "$src") / 1048576 ))
+  log "ルートの領域（$src）を ${size} MiB にしました"
+  rm -f "$marker"
+else
+  log "ファイルシステムを広げられませんでした（$src）"
+fi
+exit 0

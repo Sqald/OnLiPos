@@ -93,14 +93,23 @@ class UpdateManifest {
   final DateTime issuedAt;
   final String channel;
   final ReleaseAsset? client;
+
+  /// arm64（Raspberry Pi など）用の Client。amd64 用の [client] とは別の .deb
+  final ReleaseAsset? clientArm64;
   final ReleaseAsset? os;
 
   const UpdateManifest({
     required this.issuedAt,
     required this.channel,
     this.client,
+    this.clientArm64,
     this.os,
   });
+
+  /// この端末の CPU（`amd64` / `arm64`）に合う Client。なければ null
+  /// （別の CPU 用の .deb を取り込まない）
+  ReleaseAsset? clientFor(String architecture) =>
+      architecture == 'arm64' ? clientArm64 : client;
 
   static const maxBytes = 64 * 1024;
 
@@ -152,11 +161,16 @@ class UpdateManifest {
       return v is Map<String, dynamic> ? v : null;
     }
 
-    final client = asset('client'), os = asset('os');
+    final client = asset('client'),
+        clientArm64 = asset('client_arm64'),
+        os = asset('os');
     return UpdateManifest(
       issuedAt: issued.toUtc(),
       channel: '${doc['channel'] ?? 'stable'}',
       client: client == null ? null : ReleaseAsset.fromJson(client),
+      clientArm64: clientArm64 == null
+          ? null
+          : ReleaseAsset.fromJson(clientArm64),
       os: os == null ? null : ReleaseAsset.fromJson(os),
     );
   }

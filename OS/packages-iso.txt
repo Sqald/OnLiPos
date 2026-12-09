@@ -1,0 +1,18 @@
+# ISO（USB 起動のお試し・インストーラー）にだけ入れるパッケージ
+
+# お試し起動（インストール時に外す）
+live-boot
+live-boot-initramfs-tools
+
+# ディスク（暗号化・btrfs・ミラー）とインストーラー
+systemd-cryptsetup
+cryptsetup
+cryptsetup-initramfs
+clevis
+clevis-luks
+clevis-tpm2
+clevis-initramfs
+tpm2-tools
+btrfs-progs
+mdadm
+squashfs-tools

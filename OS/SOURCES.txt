@@ -8,7 +8,7 @@ OnLiPosOS は Debian 13（trixie）のパッケージに、OnLiPos Client と On
   ソースコード: https://github.com/Sqald/OnLiPos （LICENSE、OS/ 以下）
 - Debian のパッケージ: それぞれのライセンス（GPL、LGPL、MIT など）
   各パッケージのライセンス: 起動した OnLiPosOS の /usr/share/doc/<パッケージ名>/copyright
-  入っているパッケージと版: この ISO の packages.txt
+  入っているパッケージと版: この ISO（Raspberry Pi のイメージは同じ名前の *.packages.txt）の packages.txt
 
 Debian のパッケージには手を加えていません。ソースコードは、packages.txt の
 ソースパッケージと版を指定して次から手に入ります。
@@ -16,7 +16,7 @@ Debian のパッケージには手を加えていません。ソースコード�
   https://snapshot.debian.org/package/<ソースパッケージ>/<ソースの版>/
 
 版を付けて配った ISO（GitHub の Releases の onliposos-v<版>）には、同じ Release に
-ソースコード一式（onliposos-<版>-amd64-sources.tar.partNN）を置いています。
+ソースコード一式（onliposos-<版>-sources.tar.partNN。x86_64・arm64・Raspberry Pi の分がまとめて入っています）を置いています。
 つなげて展開します: cat onliposos-*-sources.tar.part* | tar -xf -
 
 自分でまとめて取るには、OnLiPos のリポジトリで次を実行します。

@@ -1,0 +1,4 @@
+# PC 向け（ISO）のハードウェアのファームウェア。Raspberry Pi の SD イメージには入れない
+firmware-intel-graphics
+firmware-amd-graphics
+firmware-iwlwifi

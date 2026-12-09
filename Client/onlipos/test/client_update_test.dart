@@ -35,7 +35,7 @@ File _deb(String version) {
   Process.runSync('chmod', ['755', exe.path]);
   Directory('${tree.path}/DEBIAN').createSync();
   File('${tree.path}/DEBIAN/control').writeAsStringSync(
-    'Package: onlipos-client\nVersion: $version\nArchitecture: amd64\n'
+    'Package: onlipos-client\nVersion: $version\nArchitecture: ${hostArchitecture()}\n'
     'Maintainer: t <t@example.com>\nDescription: t\n',
   );
   final deb = File('${_work.path}/c-$version.deb');
@@ -50,7 +50,12 @@ File _deb(String version) {
 }
 
 /// OS/update/make-manifest.sh（リリースの CI と同じもの）で案内を作って署名する
-Map<String, List<int>> _publish(File deb, String version, {String? minOs}) {
+Map<String, List<int>> _publish(
+  File deb,
+  String version, {
+  String? minOs,
+  bool arm64 = false,
+}) {
   final out =
       '${_work.path}/m-$version-${DateTime.now().microsecondsSinceEpoch}';
   final r = Process.runSync('bash', [
@@ -65,6 +70,12 @@ Map<String, List<int>> _publish(File deb, String version, {String? minOs}) {
     version,
     '--client-url',
     'https://example.com/c-$version.deb',
+    if (arm64) ...[
+      '--client-arm64-deb',
+      deb.path,
+      '--client-arm64-url',
+      'https://example.com/c-$version-arm64.deb',
+    ],
     if (minOs != null) ...['--min-os', minOs],
     '--notes',
     '更新$version',
@@ -83,6 +94,7 @@ ClientUpdater _updater(
   String current = '1.3.3',
   String os = '1.0.0',
   String? publicKey,
+  String? architecture,
 }) {
   final client = MockClient.streaming((req, _) async {
     final path = req.url.path;
@@ -106,6 +118,7 @@ ClientUpdater _updater(
     httpClient: client,
     appDir: app,
     publicKey: publicKey ?? _pub,
+    architecture: architecture,
     manifestUrl: Uri.parse('https://example.com/update-manifest.json'),
   );
 }
@@ -250,6 +263,29 @@ void main() {
       u = _updater(bigger, _app('d2'));
       check = await u.check();
       await expectLater(u.install(check), _rejects('大きい'));
+    }, skip: skip);
+
+    test('CPU に合う Client だけを取り込む（arm64 の端末は amd64 の .deb を使わない）', () async {
+      // amd64 の .deb を、amd64 用と arm64 用の両方として配った案内
+      final served = _publish(_deb('1.3.4'), '1.3.4', arm64: true);
+      final arm = _updater(served, _app('arm'), architecture: 'arm64');
+      final check = await arm.check();
+      expect(check.status, UpdateStatus.available);
+      expect(check.asset!.url.path, endsWith('-arm64.deb'));
+      // 中の .deb の CPU が違えば（ここでは amd64 の .deb を arm64 の端末へ）取り込まない
+      if (hostArchitecture() != 'arm64') {
+        await expectLater(arm.install(check), _rejects('この端末'));
+      }
+
+      // amd64 用だけの案内: arm64 の端末には更新なし
+      final onlyAmd = _publish(_deb('1.3.5'), '1.3.5');
+      final none = await _updater(
+        onlyAmd,
+        _app('arm2'),
+        architecture: 'arm64',
+      ).check();
+      expect(none.status, UpdateStatus.upToDate);
+      expect(none.asset, isNull);
     }, skip: skip);
 
     test('古い案内の使い回しと、OS が古いときの更新は取り込まない', () async {
