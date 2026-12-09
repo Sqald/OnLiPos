@@ -1,0 +1,5 @@
+# Raspberry Pi の SD イメージ: カーネルと起動用のファームウェア（/boot/firmware の FAT に置く）
+linux-image-arm64
+raspi-firmware
+# Raspberry Pi には時計の電池がないので、電源を切った時刻を覚えておき、起動直後の時刻のずれを小さくする
+fake-hwclock

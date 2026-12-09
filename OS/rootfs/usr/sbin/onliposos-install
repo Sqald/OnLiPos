@@ -13,7 +13,7 @@
 #   onliposos-install auto          起動時の onliposos.autoinstall=<disk>[,<disk2>] へ確認なしで入れて電源を切る（CI の試験用）
 #
 # ディスクの分け方（GPT）
-#   1: BIOS 起動用 1MiB / 2: EFI 512MiB / 3: /boot 1GiB（ext4）/ 4: 残り（LUKS2 + btrfs: @ = /, @data = /var/lib/onliposos）
+#   1: BIOS 起動用 1MiB（arm64 では使わない） / 2: EFI 512MiB / 3: /boot 1GiB（ext4）/ 4: 残り（LUKS2 + btrfs: @ = /, @data = /var/lib/onliposos）
 # ミラーのときは両方のディスクを同じに分け、/boot は mdadm の RAID1、4 は btrfs の RAID1（データもメタデータも）。
 # EFI は両方のディスクに入れる（片方が壊れても、もう片方から起動できる）。
 set -euo pipefail
@@ -25,6 +25,12 @@ MD_BOOT=/dev/md/onliposos-boot
 LOG=/var/log/onliposos-install.log
 MIN_BYTES=$((8 * 1024 * 1024 * 1024))
 STEPS=5
+
+# CPU ごとの違い: x86_64 は UEFI と BIOS の両方、arm64 は UEFI だけ（GRUB の名前・試験用のシリアルの名前）
+case "$(dpkg --print-architecture)" in
+  arm64) EFI_TARGET=arm64-efi; BIOS=false; SERIAL=ttyAMA0 ;;
+  *) EFI_TARGET=x86_64-efi; BIOS=true; SERIAL=ttyS0 ;;
+esac
 
 part() { case "$1" in *[0-9]) echo "${1}p$2" ;; *) echo "${1}$2" ;; esac; }
 
@@ -229,7 +235,7 @@ cmd_run() {
 
   # 試験用の自動インストール: 入れた OS の起動の記録もシリアルに出す
   if [ -n "${ONLIPOSOS_TEST_CONSOLE:-}" ]; then
-    echo 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT console=tty0 console=ttyS0 systemd.journald.forward_to_console=1"' \
+    echo 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT console=tty0 console='"$SERIAL"' systemd.journald.forward_to_console=1"' \
       >"$TARGET/etc/default/grub.d/zz-onliposos-test.cfg"
   fi
 
@@ -260,15 +266,17 @@ EOF
   [ -d /sys/firmware/efi/efivars ] && mount --bind /sys/firmware/efi/efivars "$TARGET/sys/firmware/efi/efivars" || true
   chroot "$TARGET" apt-get purge -y -q live-boot live-boot-initramfs-tools >>"$LOG"
   chroot "$TARGET" update-initramfs -u -k all >>"$LOG" 2>&1
-  # UEFI（Secure Boot 対応の署名つき）と BIOS の両方から起動できるようにする
-  chroot "$TARGET" grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=debian --uefi-secure-boot --no-nvram >>"$LOG" 2>&1
-  chroot "$TARGET" grub-install --target=x86_64-efi --efi-directory=/boot/efi --uefi-secure-boot --removable >>"$LOG" 2>&1
+  # UEFI（Secure Boot 対応の署名つき）と、x86_64 は BIOS の両方から起動できるようにする
+  chroot "$TARGET" grub-install --target=$EFI_TARGET --efi-directory=/boot/efi --bootloader-id=debian --uefi-secure-boot --no-nvram >>"$LOG" 2>&1
+  chroot "$TARGET" grub-install --target=$EFI_TARGET --efi-directory=/boot/efi --uefi-secure-boot --removable >>"$LOG" 2>&1
   if $mirror; then
-    chroot "$TARGET" grub-install --target=x86_64-efi --efi-directory=/boot/efi2 --uefi-secure-boot --removable --no-nvram >>"$LOG" 2>&1
+    chroot "$TARGET" grub-install --target=$EFI_TARGET --efi-directory=/boot/efi2 --uefi-secure-boot --removable --no-nvram >>"$LOG" 2>&1
   fi
-  for d in "${disks[@]}"; do
-    chroot "$TARGET" grub-install --target=i386-pc "$d" >>"$LOG" 2>&1
-  done
+  if $BIOS; then
+    for d in "${disks[@]}"; do
+      chroot "$TARGET" grub-install --target=i386-pc "$d" >>"$LOG" 2>&1
+    done
+  fi
   chroot "$TARGET" update-grub >>"$LOG" 2>&1
 
   step 5 "仕上げています"
@@ -300,7 +308,7 @@ cmd_auto() {
   ( set -e; IFS=,; ONLIPOSOS_TEST_CONSOLE=1 cmd_run $disk )
   set -e
   # 試験用: 記録をシリアルに出してから電源を切る
-  cat "$LOG" >/dev/ttyS0 2>/dev/null || true
+  cat "$LOG" >"/dev/$SERIAL" 2>/dev/null || true
   systemctl poweroff
 }
 

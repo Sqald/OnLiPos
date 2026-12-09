@@ -2,7 +2,7 @@ name: OnLiPosOS release
 
 # 版を付けて OnLiPosOS を配る（主に Public で使う）。
 #   git tag onliposos-v1.0.0 && git push origin onliposos-v1.0.0（OS/VERSION と同じ版にすること）
-# ISO を作って試験し（onliposos.yml と同じ手順）、ISO と、GPL などの条件に沿って中のパッケージの
+# ISO（x86_64・arm64）と Raspberry Pi のイメージを作って試験し（onliposos.yml と同じ手順）、それらと、GPL などの条件に沿って中のパッケージの
 # ソースコード一式を、同じ名前の Release に置く（ソースは 2GB ずつに分ける）。
 on:
   push:
@@ -41,7 +41,8 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: onliposos-iso
+          pattern: onliposos-{iso-*,rpi}
+          merge-multiple: true
           path: out
 
       - name: Free disk space

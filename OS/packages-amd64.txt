@@ -1,0 +1,9 @@
+# ISO（x86_64）: カーネル・マイクロコード・ブートローダー（UEFI は Secure Boot 対応の署名つき、BIOS も）
+linux-image-amd64
+intel-microcode
+amd64-microcode
+grub-efi-amd64
+grub-efi-amd64-signed
+shim-signed
+grub-pc-bin
+efibootmgr

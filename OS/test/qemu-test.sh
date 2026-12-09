@@ -1,6 +1,7 @@
 #!/bin/bash
 # OnLiPosOS の ISO を QEMU で起動し、画面を保存して確かめる。
 #   OS/test/qemu-test.sh <ISO> <画面の保存先>
+#   （arm64 の ISO は ARCH=arm64 を付ける。arm64 の機械で動かす。UEFI だけなので BIOS の試験はしない）
 #
 #  1. live    : USB 起動（UEFI）。起動メニュー → 起動ロゴ → Client（お試し中）
 #  2. install : インストーラーを確認なしで動かし（onliposos.autoinstall）、仮想ディスクへ入れる。TPM あり
@@ -9,7 +10,7 @@
 #  5. persist : 4GB の USB メモリに書いた ISO を「save to USB」で起動（保存用の領域を作って再起動）
 #               → もう一度起動して保存ありで動くか、BIOS（レガシー）でも起動できるか
 #
-# 必要なもの: qemu-system-x86, ovmf, swtpm, socat, xorriso, python3-pil
+# 必要なもの: qemu-system-x86（arm64 は qemu-system-arm, qemu-efi-aarch64）, ovmf, swtpm, socat, xorriso, python3-pil
 set -euo pipefail
 iso=$(realpath "$1")
 out=$(realpath -m "$2")
@@ -17,9 +18,21 @@ mkdir -p "$out"
 work=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
 
-code=/usr/share/OVMF/OVMF_CODE_4M.fd
-vars_src=/usr/share/OVMF/OVMF_VARS_4M.fd
-[ -f "$code" ] || { code=/usr/share/OVMF/OVMF_CODE.fd; vars_src=/usr/share/OVMF/OVMF_VARS.fd; }
+ARCH=${ARCH:-amd64}
+# KVM が使えない（ソフトウェアで CPU を動かす）ときは、待つ時間を何倍かにする（画面の名前は元の秒数のまま）
+scale=1
+if [ "$ARCH" = arm64 ]; then
+  qemu=qemu-system-aarch64
+  serial=ttyAMA0
+  code=/usr/share/AAVMF/AAVMF_CODE.fd
+  vars_src=/usr/share/AAVMF/AAVMF_VARS.fd
+else
+  qemu=qemu-system-x86_64
+  serial=ttyS0
+  code=/usr/share/OVMF/OVMF_CODE_4M.fd
+  vars_src=/usr/share/OVMF/OVMF_VARS_4M.fd
+  [ -f "$code" ] || { code=/usr/share/OVMF/OVMF_CODE.fd; vars_src=/usr/share/OVMF/OVMF_VARS.fd; }
+fi
 cp "$vars_src" "$work/vars.fd"
 for d in disk m1 m2; do qemu-img create -f qcow2 "$work/$d.qcow2" 32G >/dev/null; done
 
@@ -32,14 +45,26 @@ start_tpm() {
   echo "swtpm を起動できません" >&2; exit 1
 }
 
-accel=(-machine q35 -m 4096 -smp 2)
-[ -w /dev/kvm ] && accel+=(-enable-kvm -cpu host)
+if [ "$ARCH" = arm64 ]; then
+  accel=(-machine virt,gic-version=max -m 4096 -smp 4)
+  if [ -w /dev/kvm ]; then accel+=(-enable-kvm -cpu host); else accel+=(-cpu max); scale=4; fi
+  tpmdev=tpm-tis-device
+  # virt には VGA がなく、USB（xhci）でキーボード・タッチ・光学ディスクをつなぐ
+  video=(-device virtio-gpu-pci -device qemu-xhci -device usb-kbd -device usb-tablet)
+else
+  accel=(-machine q35 -m 4096 -smp 2)
+  [ -w /dev/kvm ] && accel+=(-enable-kvm -cpu host)
+  tpmdev=tpm-tis
+  video=(-device virtio-vga -device virtio-keyboard-pci -device virtio-tablet-pci)
+fi
 common=("${accel[@]}"
   -drive if=pflash,format=raw,readonly=on,file="$code"
   -drive if=pflash,format=raw,file="$work/vars.fd"
-  -chardev socket,id=chrtpm,path="$work/tpm.sock" -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0
-  -device virtio-vga -display none -device virtio-keyboard-pci -device virtio-tablet-pci
+  -chardev socket,id=chrtpm,path="$work/tpm.sock" -tpmdev emulator,id=tpm0,chardev=chrtpm -device $tpmdev,tpmdev=tpm0
+  "${video[@]}" -display none
   -nic user,model=virtio-net-pci)
+# 光学ディスク（ISO）をつなぐ引数。x86 は -cdrom、arm64 の virt は USB の光学ディスク
+cdrom() { if [ "$ARCH" = arm64 ]; then echo "-drive if=none,id=cd,file=$1,media=cdrom,readonly=on,format=raw -device usb-storage,drive=cd,bootindex=0"; else echo "-cdrom $1"; fi; }
 drive() { echo "-drive file=$work/$1.qcow2,if=virtio,format=qcow2"; }
 
 shot() {  # shot <名前>
@@ -54,11 +79,11 @@ run() {  # run <名前> <待つ秒数...> -- <QEMU の追加引数>
   while [ "$1" != "--" ]; do waits+=("$1"); shift; done; shift
   rm -f "$work/mon.sock"
   start_tpm
-  qemu-system-x86_64 "${common[@]}" -monitor unix:"$work/mon.sock",server,nowait \
+  "$qemu" "${common[@]}" -monitor unix:"$work/mon.sock",server,nowait \
     -serial file:"$out/$name-serial.log" "$@" &
   local pid=$! elapsed=0
   for w in "${waits[@]}"; do
-    sleep $((w - elapsed)); elapsed=$w
+    sleep $((w * scale - elapsed)); elapsed=$((w * scale))
     kill -0 $pid 2>/dev/null || { echo "$name: QEMU が途中で終わりました" >&2; exit 1; }
     shot "$name-${w}s"
   done
@@ -67,7 +92,7 @@ run() {  # run <名前> <待つ秒数...> -- <QEMU の追加引数>
 }
 
 echo "== 1. live"
-run live 8 14 30 60 120 -- -cdrom "$iso" $(drive disk)
+run live 8 14 30 60 120 -- $(cdrom "$iso") $(drive disk)
 
 # 本番と同じく USB の shim → GRUB から起動する（TPM の PCR 7 を本番と同じにするため）。
 # 起動メニューだけを「確認なしでインストール」に差し替えた ISO を作る
@@ -76,7 +101,7 @@ xorriso -osirrox on -indev "$iso" -extract /boot/grub/grub.cfg "$work/grub.orig.
 install_to() {  # install_to <名前> <onliposos.autoinstall の値> <ディスク...>
   local name=$1 target=$2; shift 2
   sed -e 's/^set timeout=10/set timeout=1/' \
-      -e "s#onliposos.mode=install#onliposos.mode=install onliposos.autoinstall=$target console=ttyS0 systemd.journald.forward_to_console=1#" \
+      -e "s#onliposos.mode=install#onliposos.mode=install onliposos.autoinstall=$target console=$serial systemd.journald.forward_to_console=1#" \
       -e 's/^set default=0/set default=install/' \
       "$work/grub.orig.cfg" >"$work/grub.cfg"
   grep -q autoinstall "$work/grub.cfg" || { echo "起動メニューを書き換えられませんでした" >&2; exit 1; }
@@ -87,17 +112,17 @@ install_to() {  # install_to <名前> <onliposos.autoinstall の値> <ディス�
   start_tpm
   local disks=() d
   for d in "$@"; do disks+=($(drive "$d")); done
-  qemu-system-x86_64 "${common[@]}" -monitor unix:"$work/mon.sock",server,nowait -serial file:"$out/$name-serial.log" \
-    -cdrom "$work/install.iso" "${disks[@]}" &
+  "$qemu" "${common[@]}" -monitor unix:"$work/mon.sock",server,nowait -serial file:"$out/$name-serial.log" \
+    $(cdrom "$work/install.iso") "${disks[@]}" &
   local pid=$! i
-  for i in $(seq 1 120); do  # 最大20分
+  for i in $(seq 1 $((120 * scale))); do  # 最大20分（ソフトウェアで動かすときは何倍か）
     sleep 10
     kill -0 $pid 2>/dev/null || break
     [ $((i % 6)) -eq 3 ] && shot "$name-$((i * 10))s"
   done
   if kill -0 $pid 2>/dev/null; then
     shot "$name-timeout"; echo quit | socat - UNIX-CONNECT:"$work/mon.sock" >/dev/null || true
-    echo "$name: インストールが20分で終わりませんでした" >&2; exit 1
+    echo "$name: インストールが$((20 * scale))分で終わりませんでした" >&2; exit 1
   fi
   wait $pid || true
   if ! grep -q "インストールが終わりました" "$out/$name-serial.log"; then
@@ -138,7 +163,7 @@ echo "== 5. persist"
 cp "$vars_src" "$work/vars.fd"
 # USB メモリ（4GB）に ISO を書いたのと同じものを作り、起動メニューを「save to USB」にする
 sed -e 's/^set timeout=10/set timeout=1/' \
-    -e 's#onliposos.persist=1#onliposos.persist=1 console=tty0 console=ttyS0 systemd.journald.forward_to_console=1#' \
+    -e "s#onliposos.persist=1#onliposos.persist=1 console=tty0 console=$serial systemd.journald.forward_to_console=1#" \
     -e 's/^set default=0/set default=persist/' \
     "$work/grub.orig.cfg" >"$work/grub.cfg"
 grep -q 'default=persist' "$work/grub.cfg" || { echo "起動メニューを書き換えられませんでした" >&2; exit 1; }
@@ -186,12 +211,14 @@ PY
 run persist-auto 20 90 -- "${usb[@]}"
 grep -q "OnLiPosOS のモード: persistent" "$out/persist-auto-serial.log" \
   || { echo "既定が Try でも、保存用の領域がある USB が自動で「save to USB」になりませんでした" >&2; exit 1; }
-# BIOS（レガシー）でも起動できる（領域の表を書き換えても壊れていない）
-saved=("${common[@]}")
-common=("${accel[@]}" -device virtio-vga -display none -device virtio-keyboard-pci -device virtio-tablet-pci -nic user,model=virtio-net-pci)
-run persist-bios 20 90 -- "${usb[@]}"
-grep -q "OnLiPosOS のモード: persistent" "$out/persist-bios-serial.log" \
-  || { echo "BIOS で起動できませんでした（persist-bios-serial.log を確認）" >&2; exit 1; }
-common=("${saved[@]}")
+# BIOS（レガシー）でも起動できる（領域の表を書き換えても壊れていない）。arm64 は UEFI だけ
+if [ "$ARCH" = amd64 ]; then
+  saved=("${common[@]}")
+  common=("${accel[@]}" -device virtio-vga -display none -device virtio-keyboard-pci -device virtio-tablet-pci -nic user,model=virtio-net-pci)
+  run persist-bios 20 90 -- "${usb[@]}"
+  grep -q "OnLiPosOS のモード: persistent" "$out/persist-bios-serial.log" \
+    || { echo "BIOS で起動できませんでした（persist-bios-serial.log を確認）" >&2; exit 1; }
+  common=("${saved[@]}")
+fi
 
 ls -la "$out"

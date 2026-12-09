@@ -1,0 +1,6 @@
+# ISO（arm64、UEFI のみ）: カーネル・ブートローダー（Secure Boot 対応の署名つき）
+linux-image-arm64
+grub-efi-arm64
+grub-efi-arm64-signed
+shim-signed
+efibootmgr

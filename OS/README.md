@@ -1,11 +1,11 @@
 # OnLiPosOS
 
-電源を入れると OnLiPos Client だけが全画面で立ち上がる、レジ専用の Linux です（Debian 13 ベース、x86_64）。
-1つの ISO を USB メモリに書くと、お試し起動（Live）とインストールの両方ができます。
+電源を入れると OnLiPos Client だけが全画面で立ち上がる、レジ専用の Linux です（Debian 13 ベース）。x86_64 の PC・arm64 の UEFI 機・Raspberry Pi（4 / 5）で動きます。
+PC 用は、1つの ISO を USB メモリに書くと、お試し起動（Live）とインストールの両方ができます。
 
 ## 使い方
 
-1. `onliposos-<版>-amd64.iso` を、balenaEtcher や Rufus（DD モード）で USB メモリに書く
+1. `onliposos-<版>-amd64.iso`（arm64 の UEFI 機は `onliposos-<版>-arm64.iso`）を、balenaEtcher や Rufus（DD モード）で USB メモリに書く
    - 版を付けて配ったもの: Public の Releases（`onliposos-v<版>`、ソースコード一式つき）
    - 開発中の最新: Public の Releases の「onliposos-latest」（開発版。main を更新するたびに、試験に通ったものへソースコード一式と一緒に置き直す）
 2. PC を USB メモリから起動し、メニューを選ぶ
@@ -16,6 +16,17 @@
    - **Try OnLiPosOS (safe graphics)**: 画面が映らないとき
    - **Try OnLiPosOS (debug)**: 調べるための起動。起動の文字を出し、起動から2分は5秒ごと・そのあとは20秒ごとと電源を切るときに記録を USB メモリの小さい領域（`ONLIPOS-LOG`、FAT。OS の入った大きい方ではない）の `onliposos-log/` に書く。`Ctrl+Alt+F8` でカーネルのメッセージ、`Ctrl+Alt+F9` で管理者のシェル（パスワードなし）
 3. インストール後は、電源を入れると起動ロゴのあと Client が立ち上がる。精算が終わったら「電源を切る」
+
+## Raspberry Pi（SD カードに直接書く）
+
+`onliposos-<版>-raspberrypi-arm64.img.xz` を Raspberry Pi Imager（「カスタムイメージ」）か balenaEtcher で SD カードに書き、Raspberry Pi 4 / 5 に挿して電源を入れるだけです（展開は不要）。
+お試し起動・インストーラーはなく、書いたものがそのままインストール済みの OnLiPosOS として動きます（ほかのバージョンと同じ Release に置いています）。
+
+- 初回の起動で、ルートの領域を SD カードいっぱいまで広げます（`usr/lib/onliposos/growroot`、少し時間がかかります）
+- 起動は Raspberry Pi のファームウェア（Debian の `raspi-firmware`）→ カーネル。GRUB・UEFI は使いません。`/boot/firmware`（FAT32、ラベル `ONLIPOS-FW`）にファームウェア・カーネル・initramfs・`config.txt`・`cmdline.txt` があります。`config.txt` に足したい設定は SD の FAT の `config.txt` を直接書き換えるのではなく、`/etc/default/raspi-firmware-custom`（ルートの中）に書きます（カーネルが新しくなるたびに作り直されるため）
+- TPM がないので、ディスクは暗号化しません。端末の秘密の情報は、この SD にだけある鍵で暗号化して持ちます（SD を別の Raspberry Pi に挿し替えても読めます）
+- SD カードは 16GB 以上をおすすめします（イメージ自体は約 3GB）。電源を切るときは Client の「電源を切る」を使ってください
+- 画面は HDMI（2 画面まで）。画面・USB・Wi-Fi の動作は実機で確かめていません（CI は QEMU の arm64 で、カーネルと initramfs からの起動までを試験します）
 
 ## しくみ
 
@@ -41,9 +52,16 @@
 ```bash
 # Client の .deb（Linux 版をビルドしてから）
 OS/client-deb/build-deb.sh Client/onlipos/build/linux/x64/release/bundle 1.2.0 dist/onlipos-client.deb
-# ISO（Debian 13 のコンテナで root として）
+# ISO（Debian 13 のコンテナで root として。arm64 は arm64 の機械で --arch arm64）
 docker run --rm --privileged -v "$PWD:/src" debian:trixie \
   bash /src/OS/build.sh --client-deb /src/dist/onlipos-client.deb --out /src/out
+# Raspberry Pi の SD イメージ（arm64 の機械。Client の .deb も arm64 版: build-deb.sh の最後に arm64 を付ける）
+docker run --rm --privileged -v "$PWD:/src" debian:trixie \
+  bash /src/OS/build-rpi.sh --client-deb /src/dist/onlipos-client-arm64.deb --out /src/out
+# arm64 の ISO は ARCH=arm64 を付けて試す
+ARCH=arm64 OS/test/qemu-test.sh out/onliposos-*-arm64.iso screenshots
+# Raspberry Pi のイメージ（中身の検査と、QEMU の arm64 での起動・ルートの領域の拡張）
+OS/test/qemu-rpi-test.sh out/onliposos-*-raspberrypi-arm64.img.xz screenshots
 # QEMU で試す（お試し起動 → 自動インストール → ディスクから起動 → ミラー → 保存ありの USB 起動。画面を保存する）
 OS/test/qemu-test.sh out/onliposos-*.iso screenshots
 ```
@@ -53,8 +71,8 @@ OS/test/qemu-test.sh out/onliposos-*.iso screenshots
 ## ライセンスと配るとき
 
 - OnLiPos Client と `OS/` 以下は MIT License（リポジトリ直下の `LICENSE`）。Debian のパッケージはそれぞれのライセンスで、イメージの中に `/usr/share/doc/<パッケージ名>/copyright` を残しています。Client の画面では「設定 > ライセンス」で見られます。
-- ビルドすると ISO の横に `onliposos-<版>-amd64.packages.txt`（入っているパッケージ・ソースパッケージと版）と `SOURCES.txt`（ソースの入手方法）ができます。同じものが ISO の中にも入ります。
-- GPL のソフト（Linux、GRUB など）が入っているので、**ISO を公開するときは同じ場所にソースコード一式も置いてください**。`onliposos-v<版>` のタグを付けて push すると、`.github/workflows/onliposos-release.yml` が ISO を作って試験し、ISO とソースコード一式（2GB ずつに分けた tar）を同じ名前の Release に置きます。`OS/fetch-sources.sh out/onliposos-<版>-amd64.packages.txt sources/` で snapshot.debian.org から、その版のソースパッケージを取れます。
+- ビルドすると ISO の横に `onliposos-<版>-<amd64 / arm64 / raspberrypi-arm64>.packages.txt`（入っているパッケージ・ソースパッケージと版）と `SOURCES.txt`（ソースの入手方法）ができます。同じものが ISO の中にも入ります。
+- GPL のソフト（Linux、GRUB など）が入っているので、**ISO を公開するときは同じ場所にソースコード一式も置いてください**。`onliposos-v<版>` のタグを付けて push すると、`.github/workflows/onliposos-release.yml` が ISO を作って試験し、ISO（x86_64・arm64）・Raspberry Pi のイメージと、ソースコード一式（全部の分をまとめて 2GB ずつに分けた tar）を同じ名前の Release に置きます。`OS/fetch-sources.sh out/onliposos-<版>-amd64.packages.txt sources/` で snapshot.debian.org から、その版のソースパッケージを取れます。
 - 名前・ロゴは OnLiPosOS のもので、Debian のロゴは使いません（「Debian ベース」と書くのは問題ありません）。
 
 ## 更新

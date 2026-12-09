@@ -1,6 +1,9 @@
 name: OnLiPosOS
 
-# OnLiPos Client だけが動く Linux（OnLiPosOS）の ISO を作り、QEMU で起動・インストールを試す
+# OnLiPos Client だけが動く Linux（OnLiPosOS）を作り、QEMU で起動・インストールを試す。
+#   - ISO（x86_64 と arm64）: USB 起動のお試し・インストーラー
+#   - Raspberry Pi の SD に直接書くイメージ（arm64）
+# arm64 は GitHub の arm64 の機械（ubuntu-24.04-arm、Public では無料）で、そのまま（エミュレーションなしで）作る
 on:
   push:
     branches: [main]
@@ -39,16 +42,27 @@ jobs:
           sh -n OS/rootfs/usr/lib/onliposos/client-select
           sh -n OS/rootfs/usr/lib/onliposos/start-client
           bash -n OS/rootfs/usr/sbin/onliposos-os-update
-          for f in OS/update/*.sh OS/test/*.sh; do bash -n "$f"; done
+          sh -n OS/rootfs/usr/lib/onliposos/growroot
+          for f in OS/update/*.sh OS/test/*.sh OS/build*.sh OS/client-deb/*.sh OS/release/*.sh; do bash -n "$f"; done
           OS/test/client-select-test.sh
           OS/test/update-sign-test.sh
           OS/test/os-update-test.sh
 
   client_deb:
-    name: Client (.deb)
+    name: Client (.deb, ${{ matrix.arch }})
     # 重い（1回およそ1時間）ので、無料で動く Public でだけ動かす。Private では手動で動かしたときだけ
     if: github.repository == 'Sqald/OnLiPos' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            bundle: x64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            bundle: arm64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -73,46 +87,82 @@ jobs:
         run: |
           version=$(sed -n 's/^version: *//p' Client/onlipos/pubspec.yaml)
           mkdir -p dist
-          OS/client-deb/build-deb.sh Client/onlipos/build/linux/x64/release/bundle "$version" dist/onlipos-client.deb
+          OS/client-deb/build-deb.sh "Client/onlipos/build/linux/${{ matrix.bundle }}/release/bundle" "$version" dist/onlipos-client.deb ${{ matrix.arch }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: onlipos-client-deb
+          name: onlipos-client-deb-${{ matrix.arch }}
           path: dist/onlipos-client.deb
           # 同じ実行の中で ISO を作るときに使うだけなので 1 日で消す（保存容量の節約）
           retention-days: 1
 
   iso:
-    name: Build ISO
+    name: Build ISO (${{ matrix.arch }})
     # ISO は重く（約 900MB）保存容量を食うので、main への push・手動・版付きの配布（workflow_call）のときだけ作る。
     # PR では Client (.deb) のビルドまでを確かめる
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     needs: client_deb
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: onlipos-client-deb
+          name: onlipos-client-deb-${{ matrix.arch }}
           path: dist
 
       - name: Build ISO (Debian 13)
         run: |
           docker run --rm --privileged -v "$PWD:/src" debian:trixie \
-            bash /src/OS/build.sh --client-deb /src/dist/onlipos-client.deb --out /src/out
+            bash /src/OS/build.sh --client-deb /src/dist/onlipos-client.deb --out /src/out --arch ${{ matrix.arch }}
           sudo chown -R "$USER" out
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: onliposos-iso
+          name: onliposos-iso-${{ matrix.arch }}
           path: out/
           # 1 本およそ 900MB あり、保存しておくと容量を食う。配布は Releases（onliposos-latest・版付き）で行うので 1 日で消す
           retention-days: 1
           compression-level: 0
 
+  # Raspberry Pi の SD に直接書くイメージ（arm64）
+  rpi_image:
+    name: Build Raspberry Pi image
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    needs: client_deb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: onlipos-client-deb-arm64
+          path: dist
+
+      - name: Build Raspberry Pi image (Debian 13)
+        run: |
+          docker run --rm --privileged -v "$PWD:/src" debian:trixie \
+            bash /src/OS/build-rpi.sh --client-deb /src/dist/onlipos-client.deb --out /src/out
+          sudo chown -R "$USER" out
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: onliposos-rpi
+          path: out/
+          # 1 本およそ 1GB。配布は Releases で行うので 1 日で消す
+          retention-days: 1
+          compression-level: 0
+
   boot_test:
-    name: Boot & install test (QEMU)
+    name: Boot & install test (QEMU, amd64)
     runs-on: ubuntu-24.04
     needs: iso
     steps:
@@ -120,7 +170,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: onliposos-iso
+          name: onliposos-iso-amd64
           path: out
 
       - name: Enable KVM
@@ -135,12 +185,70 @@ jobs:
           sudo apt-get install -y qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools socat xorriso python3-pil
 
       - name: Boot, install and boot from disk
-        run: OS/test/qemu-test.sh out/onliposos-*.iso screenshots
+        run: OS/test/qemu-test.sh out/onliposos-*-amd64.iso screenshots
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: onliposos-screenshots
+          path: screenshots/
+          retention-days: 7
+
+  # arm64 の ISO: UEFI（Secure Boot 用の署名つき shim → GRUB）で、お試し起動 → インストール → ディスクから起動。
+  # GitHub の arm64 の機械では KVM が使えないので、CPU をソフトウェアで動かす（待つ時間は何倍かにしてある）
+  boot_test_arm64:
+    name: Boot & install test (QEMU, arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    needs: iso
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: onliposos-iso-arm64
+          path: out
+
+      - name: Install QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-arm qemu-utils qemu-efi-aarch64 swtpm swtpm-tools socat xorriso python3-pil
+
+      - name: Boot, install and boot from disk
+        run: ARCH=arm64 OS/test/qemu-test.sh out/onliposos-*-arm64.iso screenshots
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: onliposos-screenshots-arm64
+          path: screenshots/
+          retention-days: 7
+
+  rpi_test:
+    name: Raspberry Pi image test (QEMU)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    needs: rpi_image
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: onliposos-rpi
+          path: out
+
+      - name: Install QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-arm qemu-utils socat mtools fdisk xz-utils e2fsprogs python3-pil
+
+      - name: Check the image and boot it
+        run: OS/test/qemu-rpi-test.sh out/onliposos-*-raspberrypi-arm64.img.xz screenshots
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: onliposos-screenshots-rpi
           path: screenshots/
           retention-days: 7
 
@@ -151,15 +259,17 @@ jobs:
     name: Publish latest ISO with sources
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Sqald/OnLiPos'
     runs-on: ubuntu-24.04
-    needs: boot_test
+    needs: [boot_test, boot_test_arm64, rpi_test]
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # x86_64 の ISO・arm64 の ISO・Raspberry Pi のイメージを、同じ Release にまとめて置く
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: onliposos-iso
+          pattern: onliposos-{iso-*,rpi}
+          merge-multiple: true
           path: out
 
       - name: Free disk space
@@ -175,8 +285,10 @@ jobs:
         run: |
           tag=onliposos-latest
           notes="開発中の最新（main ${GITHUB_SHA::7}、$(date -u +%Y-%m-%dT%H:%MZ)）。起動・インストールの試験に通ったもの。
-          - onliposos-*.iso: USB メモリに balenaEtcher や Rufus（DD モード）で書く
-          - *-sources.tar.partNN: 中のパッケージのソースコード一式（つなげて展開: cat *-sources.tar.part* | tar -xf -）"
+          - onliposos-*-amd64.iso: PC（x86_64）用。USB メモリに balenaEtcher や Rufus（DD モード）で書く
+          - onliposos-*-arm64.iso: arm64 の UEFI の機械用。同じく USB メモリに書く
+          - onliposos-*-raspberrypi-arm64.img.xz: Raspberry Pi 4・5 用。SD カードに Raspberry Pi Imager や balenaEtcher で書く（そのまま起動）
+          - *-sources.tar.partNN: 中のパッケージのソースコード一式（つなげて展開: cat *-sources.tar.part* | tar -xf -）。すべての種類の分が入っている"
           # 前の版を消して、同じ名前で作り直す（タグも最新のコミットに付け直す）
           gh release delete "$tag" --cleanup-tag --yes 2>/dev/null || true
           gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
