@@ -146,6 +146,8 @@ echo "== 2. install"
 install_to install /dev/vda disk
 
 echo "== 3. disk"
+# 前の段の起動順（USB から起動した記録）が UEFI の設定に残っていると、入れたディスクを探さないことがある（arm64 で確認）
+cp "$vars_src" "$work/vars.fd"
 run disk 6 12 20 45 90 150 -- $(drive disk)
 check_client disk-150s.png
 
