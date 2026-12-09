@@ -92,7 +92,11 @@ for attempt in 1 2 3 4 5 6; do
   udevadm settle --timeout=30 || true
   sleep 5
 done
-[ -n "$formatted" ] || fail "保存用の領域を初期化できません。"
+if [ -z "$formatted" ]; then
+  # 調べるための記録（試験の記録に残る）
+  { lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINT "$disk"; grep "^$disk" /proc/mounts; ls -l "/sys/class/block/${dev#/dev/}/holders" 2>&1; } >&2 || true
+  fail "保存用の領域を初期化できません。"
+fi
 message "保存の設定を書いています…"
 mnt=$(mktemp -d)
 mount "$dev" "$mnt" || fail "保存用の領域を開けません。"

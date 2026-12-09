@@ -130,10 +130,13 @@ if [ "$ARCH" = amd64 ]; then
     -eltorito-alt-boot -e '--interval:appended_partition_2:::' -no-emul-boot \
     "$ISO"
 else
-  # arm64 は UEFI だけ（BIOS・MBR の起動の仕組みはない）。USB に書いたときも UEFI が EFI の領域を見つける
+  # arm64 は UEFI だけ（BIOS の起動の仕組みはない）。USB に書いたときも UEFI が EFI の領域を見つける。
+  # -partition_offset 16: ISO を領域の表の中の 1 つの領域にする。表がないと、USB メモリ全体が ISO として
+  # 使用中になり、あとから作る保存用の領域（save to USB）が「使用中」で初期化できない
   xorriso -as mkisofs \
     -r -J -joliet-long -iso-level 3 -V ONLIPOSOS \
     -o "$OUT/$NAME" \
+    -partition_offset 16 \
     -append_partition 2 28732ac11ff8d211ba4b00a0c93ec93b "$EFI_IMG" \
     -appended_part_as_gpt \
     -iso_mbr_part_type a2a0d0ebe5b9334487c068b6b72699c7 \
