@@ -155,9 +155,11 @@ echo "== 4. mirror"
 # 前の段の起動順（CD がない状態で起動した記録）が残らないよう、UEFI の設定を初めに戻す
 cp "$vars_src" "$work/vars.fd"
 install_to mirror-install /dev/vda,/dev/vdb m1 m2
+cp "$vars_src" "$work/vars.fd"  # 前の起動の起動順を残さない
 run mirror-both 20 90 150 -- $(drive m1) $(drive m2)
 check_client mirror-both-150s.png
 # 1台目が壊れた（外した）ときも、残りの1台で起動する
+cp "$vars_src" "$work/vars.fd"  # 前の起動の起動順を残さない
 run mirror-degraded 20 90 150 240 -- $(drive m2)
 check_client mirror-degraded-240s.png
 
