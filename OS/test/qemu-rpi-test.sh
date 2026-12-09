@@ -49,8 +49,8 @@ grep -q 'root=LABEL=onliposos-root' "$work/cmdline.txt" || { echo "cmdline.txt �
 # ルートの領域: ext4 で、印（growroot）と OnLiPosOS の目印がある
 dd if="$img" of="$work/root.img" bs=512 skip="$root_start" status=none
 debugfs -R 'cat /etc/onliposos-release' "$work/root.img" 2>/dev/null | grep -q 'OnLiPosOS' || { echo "ルートの中に OnLiPosOS の目印がありません" >&2; exit 1; }
-debugfs -R 'stat /etc/onliposos/growroot' "$work/root.img" >/dev/null 2>&1 || { echo "ルートの領域を広げる印（growroot）がありません" >&2; exit 1; }
-if debugfs -R 'stat /etc/onliposos/live' "$work/root.img" >/dev/null 2>&1; then echo "USB 起動の印（live）が残っています" >&2; exit 1; fi
+debugfs -R 'stat /etc/onliposos/growroot' "$work/root.img" 2>/dev/null | grep -q '^Inode:' || { echo "ルートの領域を広げる印（growroot）がありません" >&2; exit 1; }
+if debugfs -R 'stat /etc/onliposos/live' "$work/root.img" 2>/dev/null | grep -q '^Inode:'; then echo "USB 起動の印（live）が残っています" >&2; exit 1; fi
 rm -f "$work/root.img"
 
 # 手元の SD より大きい SD に書いたことにする
