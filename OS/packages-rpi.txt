@@ -3,3 +3,5 @@ linux-image-arm64
 raspi-firmware
 # Raspberry Pi には時計の電池がないので、電源を切った時刻を覚えておき、起動直後の時刻のずれを小さくする
 fake-hwclock
+# 初回の起動でルートの領域を広げる（growroot が sfdisk を使う）
+fdisk
