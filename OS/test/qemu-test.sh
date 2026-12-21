@@ -41,10 +41,11 @@ cp "$vars_src" "$work/vars.fd"
 for d in disk m1 m2 z; do qemu-img create -f qcow2 "$work/$d.qcow2" 32G >/dev/null; done
 
 # TPM（swtpm）は QEMU が終わると一緒に終わるので、起動のたびに立ち上げる（中身は同じ場所に残る）
-mkdir -p "$work/tpm"
+tpmdir=$work/tpm
+mkdir -p "$tpmdir"
 start_tpm() {
   rm -f "$work/tpm.sock"
-  swtpm socket --tpm2 --tpmstate dir="$work/tpm" --ctrl type=unixio,path="$work/tpm.sock" --daemon
+  swtpm socket --tpm2 --tpmstate dir="$tpmdir" --ctrl type=unixio,path="$work/tpm.sock" --daemon
   for _ in $(seq 1 20); do [ -S "$work/tpm.sock" ] && return; sleep 0.2; done
   echo "swtpm を起動できません" >&2; exit 1
 }
@@ -259,6 +260,9 @@ JSON
 
 echo "== 6. ztp"
 cp "$vars_src" "$work/vars.fd"
+# 前の段の起動で TPM が DA lockout（認証の失敗が多いと止まる）になっていることがあるので、新しい TPM にする
+tpmdir=$work/tpm-ztp
+mkdir -p "$tpmdir"
 ztp_usb install "onliposos.autoinstall=/dev/vda"
 rm -f "$work/mon.sock"
 start_tpm
