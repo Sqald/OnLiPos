@@ -17,6 +17,11 @@ OnLiPos の POS アプリ（Client @CLIENT_VERSION@）だけが動く、レジ�
 2. Raspberry Pi Imager（「カスタムイメージ」）か balenaEtcher で SD カードに書く（展開は不要）
 3. SD カードを挿して電源を入れる。お試し起動・インストールはなく、そのままインストール済みの OnLiPosOS として動く。初回は SD いっぱいまで領域を広げるので少し時間がかかる。TPM がないのでディスクは暗号化しない（SD は 16GB 以上をおすすめ）
 
+### ゼロタッチ（設定ファイルで自動設定）
+
+ISO を書いた USB メモリには「ONLIPOS-CFG」というドライブが見えます（Windows・Mac・Linux で開けます。Raspberry Pi は SD カードの「ONLIPOS-FW」）。
+OnLiPos の管理画面「ゼロタッチ設定ファイル」で作った `onlipos-provision.json` を置いて起動すると、ネットワーク（Wi-Fi・固定 IP）の設定と端末の登録を自動で行い、インストール（ディスクの確認だけ）または USB に保存して起動します。複数台のファイルは、起動後に端末IDを入力します。
+
 ## 必要なもの
 
 - 64bit（x86_64）の PC。UEFI と旧式の BIOS のどちらでも起動できる。arm64 の ISO は UEFI の機械だけ

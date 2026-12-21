@@ -59,7 +59,11 @@ import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/common.dart';
 import 'package:onlipos/ui/status_footer.dart';
 import 'package:onlipos/ui/screen_keyboard.dart';
+import 'package:onlipos/os/installer.dart';
 import 'package:onlipos/os/installer_view.dart';
+import 'package:onlipos/os/ztp/provision_file.dart';
+import 'package:onlipos/os/ztp/provision_view.dart';
+import 'package:onlipos/os/ztp/provisioner.dart';
 import 'package:onlipos/os/update/update_view.dart';
 import 'package:printing/printing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -607,6 +611,14 @@ void main() {
     '44_option_dialog': () => _dialog((c) => showOptionSelectDialog(c, _bento)),
     // OnLiPosOS の USB 起動の「Install OnLiPosOS」
     '48_installer': () => const InstallerPage(),
+    // ゼロタッチ設定ファイル（複数台: 端末IDの入力）と、インストールのディスクの確認
+    '51_provision': () => ProvisionPage(
+      found: ProvisionFound(path: '/x', file: _provision(3)),
+    ),
+    '52_installer_provision': () {
+      InstallerBackend.instance = _ScreenInstallerBackend();
+      return InstallerPage(provision: _provision(1));
+    },
     '49_key_bindings': () => const _Pushed(KeyBindingsView()),
     '50_update_unavailable': () => const _Pushed(UpdateView()),
     // 画面のキーボード（⌨ ボタンで出す）を出したところ
@@ -716,4 +728,60 @@ void main() {
       });
     }
   }
+}
+
+ProvisionFile _provision(int terminals) => ProvisionFile.parse(
+  jsonEncode({
+    'format': 'onlipos-provision',
+    'version': 1,
+    'server': 'https://pos.example.com',
+    'account': 'acme',
+    'store': {'id': 'shibuya', 'name': '渋谷本店'},
+    'os': {'mode': 'install'},
+    'network': {
+      'wifi': {'ssid': 'Shop-WiFi', 'security': 'psk', 'password': 'password1'},
+      'ipv4': {'interface': 'wifi', 'method': 'manual', 'prefix': 24},
+    },
+    'terminals': [
+      for (var i = 1; i <= terminals; i++)
+        {
+          'id': 'pos$i',
+          'name': 'レジ$i',
+          'code': 'c$i',
+          'address': '192.168.1.2$i',
+        },
+    ],
+  }),
+);
+
+class _ScreenInstallerBackend implements InstallerBackend {
+  @override
+  Future<InstallerInfo> info() async => const InstallerInfo(
+    tpm: true,
+    disks: [
+      InstallDisk(
+        path: '/dev/nvme0n1',
+        bytes: 256060514304,
+        model: 'Samsung SSD',
+        transport: 'nvme',
+      ),
+      InstallDisk(
+        path: '/dev/sda',
+        bytes: 1000204886016,
+        transport: 'sata',
+        parts: [
+          DiskPart(
+            path: '/dev/sda1',
+            bytes: 999000000000,
+            fstype: 'ntfs',
+            label: 'Windows',
+          ),
+        ],
+      ),
+    ],
+  );
+
+  @override
+  Stream<InstallEvent> run(List<String> disks, {String? provision}) =>
+      const Stream.empty();
 }

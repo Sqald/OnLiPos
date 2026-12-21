@@ -3,8 +3,10 @@
 # （USB 起動の「Install OnLiPosOS」で、Client が ONLIPOSOS_MODE=install で立ち上がる）が受け持つ。
 #
 #   onliposos-install info          書き込めるディスク（いまの中身の一覧つき）と TPM の有無を JSON で出す
-#   onliposos-install run <disk> [<disk2>]
+#   onliposos-install run <disk> [<disk2>] [--provision <file>]
 #                                   <disk> に書き込む（中身はすべて消える）。2台なら同じ中身を持たせる（ミラー、RAID1）。
+#                                   --provision: ゼロタッチ設定ファイル（その端末の分だけにしたもの）を入れた OS に渡す。
+#                                   最初の起動で Client がネットワークの設定と端末の登録を行う
 #                                   進み具合を1行ずつ出す:
 #                                     STEP <番号>/<全体> <説明>
 #                                     RECOVERY <回復キー>   （TPM で暗号化したとき）
@@ -76,9 +78,28 @@ recovery_key() {
   echo "$key"
 }
 
+# ゼロタッチ設定ファイルを root だけが触れる場所へ写して確かめる（Client が渡したファイルなので、写してから調べる）
+take_provision() {  # take_provision <file>（写した先を PROVISION に入れる）
+  local src=$1 copy
+  [ -f "$src" ] && [ ! -L "$src" ] || die "ゼロタッチ設定ファイル（$src）がありません。"
+  [ "$(stat -c %s "$src")" -le 1048576 ] || die "ゼロタッチ設定ファイルが大きすぎます。"
+  copy=$(mktemp /run/onliposos-provision.XXXXXX)
+  dd if="$src" of="$copy" iflag=nofollow bs=64k count=17 status=none || die "ゼロタッチ設定ファイルを読めません。"
+  jq -e '.format == "onlipos-provision" and (.terminals | type == "array" and length == 1)' "$copy" >/dev/null 2>&1 \
+    || die "ゼロタッチ設定ファイルの形式が違います。"
+  PROVISION=$copy
+}
+
 cmd_run() {
-  local disks=("$@")
+  local disks=() provision="" PROVISION=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --provision) [ $# -ge 2 ] || die "--provision にファイルを指定してください。"; provision=$2; shift 2 ;;
+      *) disks+=("$1"); shift ;;
+    esac
+  done
   exec 2>>"$LOG"
+  if [ -n "$provision" ]; then take_provision "$provision"; provision=$PROVISION; fi
   echo "== OnLiPosOS install $(date '+%F %T') → ${disks[*]}" >>"$LOG"
   [ ${#disks[@]} -ge 1 ] && [ ${#disks[@]} -le 2 ] || die "ディスクは1台か2台を選んでください。"
   local mirror=false
@@ -190,6 +211,13 @@ cmd_run() {
     mount "${efis[1]}" "$TARGET/boot/efi2"
   fi
   mount -o "subvol=@data,$opts" "$dev" "$TARGET/var/lib/onliposos"
+
+  # ゼロタッチ: 最初の起動で Client が読む（読んで登録できたら Client が消す）
+  if [ -n "$provision" ]; then
+    install -o 1000 -g 1000 -m 0600 "$provision" "$TARGET/var/lib/onliposos/client/provision.json"
+    rm -f "$provision"
+    echo "ゼロタッチ設定ファイルを入れました" >>"$LOG"
+  fi
 
   step 4 "起動の設定をしています"
   local fsuuid fsopts=$opts
@@ -304,8 +332,13 @@ cmd_auto() {
   # 2台（ミラー）は「,」で区切る。
   # 「|| true」などの条件の中で呼ぶと、bash はエラーで止まらなくなる（失敗しても続けてしまう）ので、
   # エラーで止まる設定のまま別のシェルで動かし、終了コードだけを受け取る
+  # ゼロタッチの試験: USB の設定ファイル（1台分）があれば一緒に入れる
+  local provision=()
+  if jq -e '.terminals | length == 1' /run/onliposos/provision.json >/dev/null 2>&1; then
+    provision=(--provision /run/onliposos/provision.json)
+  fi
   set +e
-  ( set -e; IFS=,; ONLIPOSOS_TEST_CONSOLE=1 cmd_run $disk )
+  ( set -e; IFS=,; ONLIPOSOS_TEST_CONSOLE=1 cmd_run $disk "${provision[@]}" )
   set -e
   # 試験用: 記録をシリアルに出してから電源を切る
   cat "$LOG" >"/dev/$SERIAL" 2>/dev/null || true
@@ -316,5 +349,5 @@ case "${1:-}" in
   info) cmd_info ;;
   run) shift; cmd_run "$@" ;;
   auto) cmd_auto ;;
-  *) echo "使い方: $0 info | run <disk> | auto" >&2; exit 2 ;;
+  *) echo "使い方: $0 info | run <disk> [<disk2>] [--provision <file>] | auto" >&2; exit 2 ;;
 esac

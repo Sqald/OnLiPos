@@ -10,6 +10,8 @@ import 'package:onlipos/customer_display/local_customer_display.dart';
 import 'package:onlipos/os/installer_view.dart';
 import 'package:onlipos/os/onliposos.dart';
 import 'package:onlipos/os/update/os_updater.dart';
+import 'package:onlipos/os/ztp/provision_view.dart';
+import 'package:onlipos/os/ztp/provisioner.dart';
 import 'package:onlipos/login/login_top_view.dart';
 import 'package:onlipos/setup/setup_view.dart';
 import 'package:onlipos/ui/app_theme.dart';
@@ -76,8 +78,15 @@ class _MyAppState extends State<MyApp> {
   // 修正ポイント2: アプリのUIが起動した"後"に裏で設定を読み込む
   Future<void> _initializeApp() async {
     // OnLiPosOS の USB 起動の「Install OnLiPosOS」では、インストール画面だけを出す
+    // ゼロタッチ設定ファイル（インストール）があれば、ディスクの確認だけの画面にする
     if (OnLiPosOS.isInstaller) {
-      setState(() => initialView = const InstallerPage());
+      final found = await ProvisionSource.find();
+      final file = found?.file;
+      setState(
+        () => initialView = InstallerPage(
+          provision: file?.osMode == 'install' ? file : null,
+        ),
+      );
       return;
     }
 
@@ -85,11 +94,16 @@ class _MyAppState extends State<MyApp> {
     const storage = SecureStore();
     String? loginToken;
     String? storageError;
+    ProvisionFound? provision;
     try {
       loginToken = await storage.read(key: 'LoginToken');
     } catch (e) {
       // OnLiPosOS で鍵が読めないときなど。初期設定へ進むと登録が二重になるため止める
       storageError = e.toString();
+    }
+    // まだ登録していない OnLiPosOS の端末: ゼロタッチ設定ファイルがあれば自動で登録する
+    if (storageError == null && loginToken == null) {
+      provision = await ProvisionSource.find();
     }
 
     if (mounted) {
@@ -102,6 +116,8 @@ class _MyAppState extends State<MyApp> {
               message: storageError,
             ),
           );
+        } else if (loginToken == null && provision != null) {
+          initialView = ProvisionPage(found: provision);
         } else if (loginToken == null) {
           initialView = const SetupPage(title: '初期設定');
         } else {

@@ -1,0 +1,83 @@
+#!/bin/bash
+# ゼロタッチ設定ファイル（管理画面で作る onlipos-provision.json）を探し、Client（pos ユーザー）が読める
+# /run/onliposos/provision.json に写す。Client はこれを読んで、ネットワークの設定と端末の登録を自動で行う。
+#   USB 起動     : 起動した USB メモリの「ONLIPOS-CFG」（FAT。Windows・Mac でもファイルを置ける）
+#   Raspberry Pi : SD カードの「ONLIPOS-FW」（/boot/firmware）
+#   インストール済み: インストーラーが Client のデータの場所（provision.json）に写してあるので、ここでは何もしない
+#
+# 起動メニューの「zero-touch setup」（onliposos.mode=ztp）では、ファイルの os.mode で起動の仕方を決める
+# （結果は /run/onliposos/ztp-mode に書き、session が読む）:
+#   install    → インストーラー（ディスクの確認だけを画面で行う）
+#   persistent → USB メモリに保存用の領域を作って再起動（persist-setup）。次から保存ありで起動する
+#   なし       → お試し起動
+set -u
+state=/run/onliposos
+out=$state/provision.json
+MAX_BYTES=1048576
+mkdir -p "$state"
+
+# 正しい設定ファイルか（大きすぎないもの・リンクでないもの・JSON で形式が合うもの）
+valid() {
+  [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %s "$1")" -le $MAX_BYTES ] &&
+    jq -e '.format == "onlipos-provision" and (.terminals | type == "array" and length > 0)' "$1" >/dev/null 2>&1
+}
+
+# フォルダーの中の設定ファイル。ブラウザーが名前を変えたもの（onlipos-provision (1).json など）は新しいものから
+pick() {  # pick <フォルダー>
+  local f
+  if valid "$1/onlipos-provision.json"; then echo "$1/onlipos-provision.json"; return 0; fi
+  while IFS= read -r f; do
+    f=${f#* }
+    if valid "$f"; then echo "$f"; return 0; fi
+  done < <(find "$1" -maxdepth 1 -type f -iname 'onlipos-provision*.json' -printf '%T@ %p\n' 2>/dev/null | sort -rn)
+  return 1
+}
+
+publish() {  # publish <ファイル> <見つけた場所の説明>
+  install -o root -g pos -m 0640 "$1" "$out.tmp" && mv -f "$out.tmp" "$out" || return 1
+  echo "ゼロタッチ設定ファイルを読みました（$2）"
+}
+
+# 起動した USB メモリの ONLIPOS-CFG の領域（ほかの USB メモリのものは使わない）
+usb_cfg() {
+  local src disk
+  src=$(findmnt -no SOURCE /run/live/medium 2>/dev/null || true)
+  # toram（メモリに写した）ときは、OS の入った領域（ラベル ONLIPOSOS）から探す
+  case "$src" in /dev/*) ;; *) src=$(lsblk -rpno NAME,FSTYPE,LABEL | awk '$2 == "iso9660" && $3 == "ONLIPOSOS" { print $1; exit }') ;; esac
+  [ -n "$src" ] || return 1
+  disk=$(lsblk -no PKNAME "$src" 2>/dev/null | head -n1)
+  disk=${disk:+/dev/$disk}; disk=${disk:-$src}
+  lsblk -lnpo NAME,FSTYPE,LABEL "$disk" | awk '$2 == "vfat" && $3 == "ONLIPOS-CFG" { print $1; exit }'
+}
+
+find_file() {
+  local part mnt file
+  if [ -e /etc/onliposos/live ]; then
+    udevadm settle --timeout=10 >/dev/null 2>&1 || true
+    part=$(usb_cfg) || return 0
+    [ -n "$part" ] || return 0
+    mnt=$(mktemp -d)
+    if mount -t vfat -o ro,nosuid,nodev,noexec,umask=0077 "$part" "$mnt" 2>/dev/null; then
+      if file=$(pick "$mnt"); then publish "$file" "USB メモリの ONLIPOS-CFG: $(basename "$file")"; fi
+      umount "$mnt"
+    fi
+    rmdir "$mnt"
+  elif mountpoint -q /boot/firmware; then
+    if file=$(pick /boot/firmware); then publish "$file" "SD カードの ONLIPOS-FW: $(basename "$file")"; fi
+  fi
+}
+
+rm -f "$out" "$state/ztp-mode"
+find_file
+
+grep -qw 'onliposos.mode=ztp' /proc/cmdline || exit 0
+mode=none
+[ -f "$out" ] && mode=$(jq -r '.os.mode // "none"' "$out" 2>/dev/null)
+case "$mode" in install | persistent) ;; *) mode=none ;; esac
+echo "$mode" >"$state/ztp-mode"
+echo "ゼロタッチの起動: $mode"
+if [ "$mode" = persistent ]; then
+  # 保存用の領域を作って再起動する（作れなければ理由を persist-error に残し、お試し起動として続ける）
+  /usr/lib/onliposos/persist-setup
+fi
+exit 0

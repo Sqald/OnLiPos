@@ -3,6 +3,7 @@
 #   onliposos.mode=live     USB からのお試し起動（端末の情報はメモリにだけ持つ）
 #                           onliposos.persist=1 も付いていれば、USB の保存用の領域に残す（ONLIPOSOS_MODE=persistent）
 #   onliposos.mode=install  インストーラー
+#   onliposos.mode=ztp      ゼロタッチ（USB の設定ファイルに従う。onliposos-provision が決めた /run/onliposos/ztp-mode を読む）
 #   （指定なし）            インストール済み
 #   onliposos.debug=1       調べるための起動（sway の詳しい記録を取り、Ctrl+Alt+F1〜F12 の画面切り替えを許す）
 mode=installed
@@ -14,6 +15,19 @@ for arg in $(cat /proc/cmdline); do
   esac
 done
 [ -e /etc/onliposos/live ] || mode=installed
+
+# ゼロタッチ: 設定ファイルが「インストール」ならインストーラー。「USB に保存」で保存用の領域を作れなかったときや、
+# 起動の仕方の指定がないときはお試し起動
+if [ "$mode" = ztp ]; then
+  case "$(cat /run/onliposos/ztp-mode 2>/dev/null)" in
+    install) mode=install ;;
+    persistent)
+      mode=live
+      [ -r /run/onliposos/persist-error ] && export ONLIPOSOS_PERSIST_ERROR="$(cat /run/onliposos/persist-error)"
+      ;;
+    *) mode=live ;;
+  esac
+fi
 
 # 保存ありの USB 起動（Try OnLiPosOS (save to USB)）。保存用の領域を使えていれば persistent
 if [ "$mode" = live ] && grep -qw 'onliposos.persist=1' /proc/cmdline; then

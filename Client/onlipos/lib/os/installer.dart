@@ -206,8 +206,9 @@ class InstallFailed extends InstallEvent {
 abstract class InstallerBackend {
   Future<InstallerInfo> info();
 
-  /// 2台なら同じ中身を持たせる（ミラー）
-  Stream<InstallEvent> run(List<String> disks);
+  /// 2台なら同じ中身を持たせる（ミラー）。[provision] はゼロタッチ設定ファイル（1台分の JSON）。
+  /// 入れた OS の最初の起動で、Client がネットワークの設定と端末の登録を行う
+  Stream<InstallEvent> run(List<String> disks, {String? provision});
 
   static InstallerBackend instance = const ProcessInstallerBackend();
 }
@@ -230,12 +231,29 @@ class ProcessInstallerBackend implements InstallerBackend {
   }
 
   @override
-  Stream<InstallEvent> run(List<String> disks) async* {
+  Stream<InstallEvent> run(List<String> disks, {String? provision}) async* {
+    // 設定ファイルは自分だけが読める一時フォルダーに置き、インストーラー（root）が写してから調べる
+    Directory? tempDir;
+    final args = <String>[];
+    if (provision != null) {
+      tempDir = await Directory.systemTemp.createTemp('onlipos-provision');
+      final file = File('${tempDir.path}/provision.json');
+      await file.writeAsString(provision);
+      args.addAll(['--provision', file.path]);
+    }
+    try {
+      yield* _run([...disks, ...args]);
+    } finally {
+      await tempDir?.delete(recursive: true);
+    }
+  }
+
+  Stream<InstallEvent> _run(List<String> arguments) async* {
     final process = await Process.start('sudo', [
       '-n',
       _command,
       'run',
-      ...disks,
+      ...arguments,
     ]);
     unawaited(process.stderr.drain<void>());
     var finished = false;

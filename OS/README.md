@@ -17,6 +17,22 @@ PC 用は、1つの ISO を USB メモリに書くと、お試し起動（Live�
    - **Try OnLiPosOS (debug)**: 調べるための起動。起動の文字を出し、起動から2分は5秒ごと・そのあとは20秒ごとと電源を切るときに記録を USB メモリの小さい領域（`ONLIPOS-LOG`、FAT。OS の入った大きい方ではない）の `onliposos-log/` に書く。`Ctrl+Alt+F8` でカーネルのメッセージ、`Ctrl+Alt+F9` で管理者のシェル（パスワードなし）
 3. インストール後は、電源を入れると起動ロゴのあと Client が立ち上がる。精算が終わったら「電源を切る」
 
+## ゼロタッチ（設定ファイルで自動設定）
+
+ISO を USB メモリに書くと、Windows・Mac・Linux のどれでも **「ONLIPOS-CFG」** というドライブが見えます（ISO の中に入れてある 16MB の FAT の領域。USB を自分で分ける必要はありません）。
+管理画面の「ゼロタッチ設定ファイル」で作った `onlipos-provision.json` をそこへコピーして起動すると、次を自動で行います。
+
+- 起動メニュー（`grub.cfg`）がファイルを見つけ、「OnLiPosOS zero-touch setup」を 3 秒で選ぶ（`onliposos.mode=ztp`、`toram`）
+- `onliposos-provision.service`（`usr/lib/onliposos/provision`）がファイルを `/run/onliposos/provision.json`（root:pos 0640）に写し、ファイルの `os.mode` で起動の仕方を決める
+  - `install`: インストーラー。（複数台のファイルなら端末IDを入力して）入れるディスクを確かめるだけの画面になる（ディスクが複数あれば名前と容量から選ぶ。空でないディスクはもう一度確かめる。「詳しく設定する」でふつうの画面＝ミラーなども使える）。その端末の分だけの設定ファイルを `onliposos-install run <disk> --provision <file>` で入れた OS の `/var/lib/onliposos/client/provision.json` に渡し、最初の起動で Client が使う（登録できたら消す）
+  - `persistent`: 保存用の領域を作って再起動し（`persist-setup`）、保存ありで起動して Client が使う
+  - なし: お試し起動（お試し起動では登録コードを使わない。再起動すると登録が消えるため）
+- Client（`lib/os/ztp/`）が Wi-Fi（WPA2 / 802.1X）・有線の 802.1X・固定 IP を `nmcli` で設定し、サーバーにつながるのを待って、使い捨ての登録コードで登録する（`POST /api/v1/pos_devices/enroll`）。つなげないときは理由を出し、やり直し・ネットワークの設定・手動の初期設定を選べる
+- 複数台のファイルは、端末IDを入力してその端末として設定する。USB メモリのファイルは消さないので、同じ USB で何台でも設定できる（登録コードは端末ごとに 1 回だけ）
+- Raspberry Pi は SD カードの `ONLIPOS-FW`（`/boot/firmware`）に置く
+- ブラウザーが名前を変えたもの（`onlipos-provision (1).json` など）も Linux 側は読む（起動メニューが自分で選ぶのは、GRUB が名前の一部で探せるときだけ）
+- ISO 本体の領域は GPT の種類を「Linux のファイルシステム」にしてある（Windows がドライブとして出してフォーマットを勧めないように）。EFI の領域は Windows に出ない
+
 ## Raspberry Pi（SD カードに直接書く）
 
 `onliposos-<版>-raspberrypi-arm64.img.xz` を Raspberry Pi Imager（「カスタムイメージ」）か balenaEtcher で SD カードに書き、Raspberry Pi 4 / 5 に挿して電源を入れるだけです（展開は不要）。
@@ -115,4 +131,5 @@ Plymouth のテーマ・インストーラーなど）を新しい版にでき�
 ## まだないもの
 
 - Debian のパッケージの更新（`apt`）。GRUB・カーネルを入れ替えても起動できることと、巻き戻し（btrfs スナップショットなど）を検証してから
-- ARM（Raspberry Pi など）
+- インストール済みの PC に、設定ファイルの入った USB を挿して登録すること（いまはインストール・USB 起動・Raspberry Pi の SD だけ）
+- TPM の回復キーをサーバーに預けること（保留）

@@ -10,6 +10,7 @@ class AuditLog < ApplicationRecord
     "create" => "登録", "update" => "変更", "destroy" => "削除", "sign_in" => "ログイン", "export" => "出力",
     "review" => "確認", "view" => "閲覧", "apply" => "反映", "security" => "セキュリティ設定",
     "sign_in_failed" => "ログイン失敗", "pos_login" => "端末のログイン", "pos_login_failed" => "端末のログイン失敗",
+    "pos_enroll" => "端末の登録（設定ファイル）", "provision_file" => "設定ファイルの作成",
     "pin_failed" => "暗証番号の誤り", "pin_locked" => "暗証番号のロック"
   }.freeze
 

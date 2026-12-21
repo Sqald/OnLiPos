@@ -1,5 +1,6 @@
 #!/bin/bash
-# 「Try OnLiPosOS (save to USB)」（onliposos.persist=1）で起動したとき、USB メモリの空きに保存用の領域
+# 「Try OnLiPosOS (save to USB)」（onliposos.persist=1）で起動したとき（ゼロタッチの「USB に保存」では
+# onliposos-provision から呼ぶ）、USB メモリの空きに保存用の領域
 # （ラベル onliposos-data、live-boot の persistence）を作る。作ったら再起動して、次から保存ありで動く。
 # 作れないとき（空きが足りない・USB 以外から起動したなど）は、理由を /run/onliposos/persist-error に書き、
 # 保存なしのお試し起動として続ける。
@@ -44,7 +45,10 @@ if findmnt -rn -o TARGET | grep -q '^/run/live/persistence/'; then
   exit 0
 fi
 
-src=$(findmnt -no SOURCE /run/live/medium 2>/dev/null) || fail "USB メモリが見つかりません。"
+src=$(findmnt -no SOURCE /run/live/medium 2>/dev/null || true)
+# toram（メモリに写した。ゼロタッチの起動）ときは、OS の入った領域（ラベル ONLIPOSOS）から探す
+case "$src" in /dev/*) ;; *) src=$(lsblk -rpno NAME,FSTYPE,LABEL | awk '$2 == "iso9660" && $3 == "ONLIPOSOS" { print $1; exit }') ;; esac
+[ -n "$src" ] || fail "USB メモリが見つかりません。"
 parent=$(lsblk -no PKNAME "$src" 2>/dev/null | head -n1)
 disk=/dev/${parent:-$(basename "$src")}
 [ "$(lsblk -dno TYPE "$disk")" = disk ] || fail "CD/DVD などからは保存できません。"

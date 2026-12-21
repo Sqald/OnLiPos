@@ -110,9 +110,9 @@ XKBVARIANT=""
 XKBOPTIONS=""
 EOF
 if [ "$KIND" = rpi ]; then
-  in_root systemctl enable onliposos-kiosk.service onliposos-firstboot.service onliposos-growroot.service onliposos-os-update-guard.service NetworkManager.service nftables.service systemd-timesyncd.service
+  in_root systemctl enable onliposos-kiosk.service onliposos-firstboot.service onliposos-provision.service onliposos-growroot.service onliposos-os-update-guard.service NetworkManager.service nftables.service systemd-timesyncd.service
 else
-  in_root systemctl enable onliposos-kiosk.service onliposos-firstboot.service onliposos-debug-log.service onliposos-debug-kmsg.service onliposos-persist-setup.service onliposos-os-update-guard.service NetworkManager.service nftables.service systemd-timesyncd.service
+  in_root systemctl enable onliposos-kiosk.service onliposos-firstboot.service onliposos-provision.service onliposos-debug-log.service onliposos-debug-kmsg.service onliposos-persist-setup.service onliposos-os-update-guard.service NetworkManager.service nftables.service systemd-timesyncd.service
 fi
 in_root systemctl set-default graphical.target
 in_root systemctl mask getty@tty1.service autovt@.service

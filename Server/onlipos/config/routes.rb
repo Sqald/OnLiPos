@@ -61,6 +61,7 @@ Rails.application.routes.draw do
       get  :image, on: :member
     end
     resources :provisionings, only: [ :index, :new, :create, :destroy ]
+    resources :provision_files, only: [ :new, :create ]
     resources :sales, only: [ :index ]
     resources :sale_details, only: [ :show ]
     resources :refunds, only: [ :index, :show ]
@@ -163,6 +164,7 @@ Rails.application.routes.draw do
     namespace :v1 do
       resources :pos_devices do
         post :login, on: :collection
+        post :enroll, on: :collection
         post :top_user_login, on: :collection
         post :open, on: :collection
         post :check_operator, on: :collection

@@ -1,0 +1,18 @@
+# OnLiPosOS: ゼロタッチ設定ファイル（onlipos-provision.json）を USB メモリ・SD カードから読み、Client に渡す。
+# 起動メニューの「zero-touch setup」では、ファイルの指定でインストーラー・保存ありの起動に切り替える
+[Unit]
+Description=OnLiPosOS zero-touch setup file
+After=local-fs.target plymouth-start.service
+Before=onliposos-persist-setup.service onliposos-firstboot.service onliposos-kiosk.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/onliposos/provision
+StandardOutput=journal
+StandardError=journal
+# 保存用の領域を作るときは数分かかる。止まっても起動は続ける
+TimeoutStartSec=6min
+
+[Install]
+WantedBy=multi-user.target

@@ -153,3 +153,21 @@ ja:
         tax_rate: "税率"
       table_code:
         table_number: "卓番号"
+  activemodel:
+    attributes:
+      provision_file:
+        store_id: "店舗"
+        pos_token_ids: "端末"
+        addresses: "IPアドレス"
+        server_url: "接続先の URL"
+        os_mode: "起動したときの動き"
+        wifi_source: "Wi-Fi"
+        device_profile_id: "端末の一括設定"
+        wifi_ssid: "Wi-Fi の名前（SSID）"
+        wifi_password: "Wi-Fi のパスワード"
+        ip_method: "IPの設定"
+        ip_interface: "固定にする接続"
+        ip_prefix: "プレフィックス長"
+        ip_gateway: "デフォルトゲートウェイ"
+        ip_dns: "DNS サーバー"
+        expires_in_days: "有効期限"

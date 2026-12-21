@@ -4,7 +4,7 @@
 class Api::V1::PosDevicesController < Api::V1::BaseController
   include EmployeePinAuthenticatable
 
-  before_action :authenticate_pos_token, except: [ :login ]
+  before_action :authenticate_pos_token, except: [ :login, :enroll ]
 
   # POST /api/v1/pos_devices/login — POS端末そのもののログイン（ユーザー名・店舗名・POS名＋パスワード）。
   # 成功したらトークンを再発行し、以後のAPI呼び出しはそのトークンで認証する。
@@ -53,6 +53,36 @@ class Api::V1::PosDevicesController < Api::V1::BaseController
       increment_pos_login_failures
       render json: { success: false, message: I18n.t("api.v1.pos_devices.login.failure") }, status: :unauthorized
     end
+  end
+
+  # POST /api/v1/pos_devices/enroll — ゼロタッチ設定ファイルの使い捨ての登録コードで端末を登録する。
+  # 返す内容は login と同じ。コードは1回使うと消える（同じファイルをもう一度使っても登録できない）
+  def enroll
+    key = "pos_enroll:ip:#{request.remote_ip}"
+    if Rails.cache.read(key).to_i >= POS_LOGIN_FAILURE_LIMITS[:ip]
+      return render json: { success: false, message: "登録の試行回数が上限に達しました。しばらく時間をおいてから再試行してください。" }, status: :too_many_requests
+    end
+
+    @pos_token = PosToken.find_by_enrollment_code(params[:code])
+    unless @pos_token
+      Rails.cache.increment(key, 1, expires_in: POS_LOGIN_FAILURE_WINDOW)
+      return render json: { success: false, code: "enrollment_invalid",
+                            message: "登録コードが正しくないか、すでに使われています。管理画面で設定ファイルを作り直してください。" }, status: :unauthorized
+    end
+
+    user = @pos_token.store.user
+    unless @pos_token.enrollment_pending?
+      return render json: { success: false, code: "enrollment_expired",
+                            message: "設定ファイルの有効期限が切れています。管理画面で設定ファイルを作り直してください。" }, status: :unauthorized
+    end
+    if @pos_token.disabled? || user.suspended?
+      return render json: { success: false, message: "この端末（またはご契約のアカウント）は停止されています" }, status: :unauthorized
+    end
+
+    @pos_token.enroll!
+    Current.ip_address = request.remote_ip
+    AuditLog.record("pos_enroll", target: @pos_token, account: user, actor: @pos_token, details: { "店舗" => @pos_token.store.name })
+    render :login, status: :ok
   end
 
   # POST /api/v1/pos_devices/top_user_login — 従業員コード＋PINでのログイン（POS端末利用開始時）。

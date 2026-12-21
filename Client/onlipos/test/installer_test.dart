@@ -1,10 +1,12 @@
 // OnLiPosOS のインストール画面（書き込む部分は差し替える）
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/os/installer.dart';
 import 'package:onlipos/os/installer_view.dart';
+import 'package:onlipos/os/ztp/provision_file.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/status_footer.dart';
 
@@ -48,13 +50,15 @@ class _FakeBackend implements InstallerBackend {
   final List<InstallDisk> disks;
   final List<InstallEvent>? events;
   List<String>? installedTo;
+  String? provision;
 
   @override
   Future<InstallerInfo> info() async => InstallerInfo(tpm: tpm, disks: disks);
 
   @override
-  Stream<InstallEvent> run(List<String> disks) async* {
+  Stream<InstallEvent> run(List<String> disks, {String? provision}) async* {
     installedTo = disks;
+    this.provision = provision;
     for (final event
         in events ??
             const [
@@ -75,8 +79,9 @@ void main() {
   Future<void> pump(
     WidgetTester tester,
     _FakeBackend backend,
-    Size size,
-  ) async {
+    Size size, {
+    ProvisionFile? provision,
+  }) async {
     InstallerBackend.instance = backend;
     addTearDown(
       () => InstallerBackend.instance = const ProcessInstallerBackend(),
@@ -88,7 +93,7 @@ void main() {
       MaterialApp(
         theme: buildAppTheme(),
         builder: withStatusFooter,
-        home: const InstallerPage(),
+        home: InstallerPage(provision: provision),
       ),
     );
     await tester.pump();
@@ -236,5 +241,102 @@ void main() {
     });
     expect(info.tpm, isTrue);
     expect(info.disks.single.sizeLabel, '128 GB');
+  });
+
+  // ── ゼロタッチ設定ファイル（インストール） ──
+  ProvisionFile provisionFile({int terminals = 1}) => ProvisionFile.parse(
+    jsonEncode({
+      'format': 'onlipos-provision',
+      'version': 1,
+      'server': 'https://pos.example.com',
+      'account': 'acme',
+      'store': {'id': 'honten', 'name': '本店'},
+      'os': {'mode': 'install'},
+      'network': {
+        'wifi': {
+          'ssid': 'shop-wifi',
+          'security': 'psk',
+          'password': 'password1',
+        },
+        'ipv4': {'interface': 'wifi', 'method': 'manual', 'prefix': 24},
+      },
+      'terminals': [
+        for (var i = 1; i <= terminals; i++)
+          {
+            'id': 'pos$i',
+            'name': 'レジ$i',
+            'code': 'code$i',
+            'address': '192.168.1.2$i',
+          },
+      ],
+    }),
+  );
+
+  for (final size in const [Size(1280, 800), Size(760, 400)]) {
+    testWidgets('設定ファイルがあれば、ディスクを選んで確かめるだけで入れ、1台分の設定ファイルを渡す（$size）', (
+      tester,
+    ) async {
+      final backend = _FakeBackend();
+      await pump(tester, backend, size, provision: provisionFile());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('インストールするディスクを選んでください'), findsOneWidget);
+      expect(find.textContaining('レジ1（端末ID: pos1）'), findsOneWidget);
+      expect(find.textContaining('Wi-Fi: shop-wifi'), findsOneWidget);
+      // 空のディスクは、確認の画面を出さずに入れる
+      await tapText(tester, 'SSD（NVMe）  256 GB');
+      await tapText(tester, 'インストールする');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      expect(backend.installedTo, ['/dev/nvme0n1']);
+      final passed = jsonDecode(backend.provision!) as Map<String, dynamic>;
+      expect((passed['terminals'] as List).single['id'], 'pos1');
+      expect(find.text('回復キーを控えてください'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('設定ファイル: 中身のあるディスクはもう一度確かめる', (tester) async {
+    final backend = _FakeBackend();
+    await pump(
+      tester,
+      backend,
+      const Size(1280, 800),
+      provision: provisionFile(),
+    );
+    await tester.pumpAndSettle();
+    await tapText(tester, 'SSD / HDD（SATA）  1.0 TB');
+    await tapText(tester, '中身を消してインストールする');
+    expect(find.text('ディスクの中身をすべて消して書き込みますか？'), findsOneWidget);
+    await tapText(tester, 'やめる');
+    expect(backend.installedTo, isNull);
+  });
+
+  testWidgets('複数台の設定ファイルは、端末IDを入れてからその端末の分を渡す', (tester) async {
+    final backend = _FakeBackend(
+      disks: const [InstallDisk(path: '/dev/sda', bytes: 64000000000)],
+    );
+    await pump(
+      tester,
+      backend,
+      const Size(1280, 800),
+      provision: provisionFile(terminals: 3),
+    );
+    expect(find.text('端末IDを入力してください'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'POS9');
+    await tapText(tester, 'この端末として設定する');
+    expect(find.text('この設定ファイルに端末ID「POS9」はありません'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'POS2');
+    await tapText(tester, 'この端末として設定する');
+    // ディスクが1台なら、選んである
+    expect(find.text('このディスクにインストールしてよいですか？'), findsOneWidget);
+    expect(find.textContaining('IP: 192.168.1.22'), findsOneWidget);
+    await tapText(tester, 'インストールする');
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(backend.installedTo, ['/dev/sda']);
+    final passed = jsonDecode(backend.provision!) as Map<String, dynamic>;
+    expect((passed['terminals'] as List).single['code'], 'code2');
+    expect(passed['server'], 'https://pos.example.com');
   });
 }

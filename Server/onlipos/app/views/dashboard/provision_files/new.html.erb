@@ -1,0 +1,126 @@
+<%# ダッシュボード: ゼロタッチ設定ファイル（OnLiPosOS の USB メモリに置く onlipos-provision.json）の作成 %>
+<%= page_header "ゼロタッチ設定ファイル", lead: "OnLiPosOS を書いた USB メモリに置くと、ネットワークの設定と端末の登録を自動で行い、インストール（または USB に保存して起動）できるファイルを作ります。" %>
+<%= help_note("使い方") do %>
+  <ol>
+    <li>ここでファイルを作り、ダウンロードします（ファイル名は <code><%= ProvisionFile::FILENAME %></code> のまま使います）。</li>
+    <li>OnLiPosOS の ISO を USB メモリに書くと、Windows・Mac・Linux のどれでも「<strong>ONLIPOS-CFG</strong>」というドライブが見えます。そこへファイルをコピーします。
+      Raspberry Pi は、SD カードの「<strong>ONLIPOS-FW</strong>」にコピーします。</li>
+    <li>USB メモリから起動すると、自動でゼロタッチの設定が始まります。インストールのときは、入れるディスクの確認だけを画面で行います。</li>
+    <li>複数の端末を入れたファイルは、起動したあとに端末IDを入力し、その端末として設定します（同じ USB メモリで何台でも設定できます）。</li>
+  </ol>
+  <p>ファイルの中の登録コードは端末ごとに1回だけ使え、期限が過ぎると使えません。同じ端末のファイルを作り直すと、前のファイルは使えなくなります。
+    すでに使っている端末を選ぶと、新しい端末を登録した時点で前の端末はログアウトします。ファイルには Wi-Fi のパスワードなども入るので、設定が終わったら USB メモリから消すか、大切に保管してください。</p>
+<% end %>
+<% if @stores.none? %>
+  <%= empty_message("先に店舗とPOS端末を登録してください。", action: (link_to("店舗を登録する", new_dashboard_store_path, class: "btn btn-primary") if can_write?)) %>
+<% else %>
+<div class="dashboard-content form-narrow">
+  <%= form_with url: new_dashboard_provision_file_path, method: :get, class: "dashboard-form", data: { turbo: false } do %>
+    <div class="field">
+      <label for="store_id">店舗</label>
+      <div class="field-pair">
+        <%= select_tag :store_id, options_from_collection_for_select(@stores, :id, :name, @file.store_id) %>
+        <div><%= submit_tag "この店舗の端末を出す", name: nil, class: "btn btn-secondary" %></div>
+      </div>
+    </div>
+  <% end %>
+
+  <%= form_with model: @file, scope: :provision_file, url: dashboard_provision_files_path, class: "dashboard-form", data: { turbo: false } do |f| %>
+    <%= form_errors(@file) %>
+    <%= f.hidden_field :store_id %>
+    <fieldset class="form-section">
+      <legend>端末（<%= @file.store&.name %>）</legend>
+      <% if @terminals.none? %>
+        <p class="field-hint">この店舗にはまだPOS端末がありません。<%= link_to "POS端末を追加", new_dashboard_pos_device_path(store_id: @file.store_id) %>してから作ってください。</p>
+      <% else %>
+        <p class="field-hint">2台以上選ぶと、端末で最初に端末IDを入力します。IPアドレスは、下の「IPの設定」を固定にしたときだけ使います。</p>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th></th><th>端末名</th><th>端末ID</th><th>状態</th><th>IPアドレス（固定のとき）</th></tr></thead>
+            <tbody>
+              <% @terminals.each do |pos| %>
+                <tr>
+                  <td><%= check_box_tag "provision_file[pos_token_ids][]", pos.id, @file.pos_token_ids.include?(pos.id), id: "pos_#{pos.id}", disabled: pos.disabled? %></td>
+                  <td><label for="pos_<%= pos.id %>"><%= pos.name %></label></td>
+                  <td><%= pos.ascii_name %></td>
+                  <td><%= if pos.disabled? then badge("停止中", :danger)
+                          elsif pos.enrollment_pending? then badge("設定ファイル待ち", :warning)
+                          elsif pos.password_status == :authenticated then badge("ログイン済み")
+                          else badge("未登録", false) end %></td>
+                  <td><%= text_field_tag "provision_file[addresses][#{pos.id}]", @file.address_for(pos), placeholder: "例: 192.168.1.21", inputmode: "decimal", aria: { label: "#{pos.name} のIPアドレス" } %></td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+      <% end %>
+    </fieldset>
+
+    <fieldset class="form-section">
+      <legend>起動したときの動き</legend>
+      <div class="field">
+        <div class="radio-group">
+          <%= f.radio_button :os_mode, "install" %><%= f.label :os_mode_install, "インストールする（ディスクを確認する画面だけ出す）" %>
+        </div>
+        <div class="radio-group">
+          <%= f.radio_button :os_mode, "persistent" %><%= f.label :os_mode_persistent, "インストールせず、USB メモリに保存して使う" %>
+        </div>
+        <div class="radio-group">
+          <%= f.radio_button :os_mode, "none" %><%= f.label :os_mode_none, "指定しない（Raspberry Pi・起動メニューで選ぶとき）" %>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset class="form-section">
+      <legend>Wi-Fi</legend>
+      <div class="field">
+        <div class="radio-group"><%= f.radio_button :wifi_source, "none" %><%= f.label :wifi_source_none, "使わない（有線 LAN）" %></div>
+        <div class="radio-group"><%= f.radio_button :wifi_source, "manual" %><%= f.label :wifi_source_manual, "ここで入力する" %></div>
+        <% if @device_profiles.any? %>
+          <div class="radio-group"><%= f.radio_button :wifi_source, "profile" %><%= f.label :wifi_source_profile, "「端末の一括設定」の Wi-Fi・802.1X を使う" %></div>
+        <% end %>
+      </div>
+      <div class="field-pair">
+        <div class="field"><%= f.label :wifi_ssid, "Wi-Fi の名前（SSID）" %><%= f.text_field :wifi_ssid, maxlength: 32, autocomplete: "off" %></div>
+        <div class="field"><%= f.label :wifi_password, "Wi-Fi のパスワード" %><%= f.password_field :wifi_password, value: @file.wifi_password, maxlength: 63, autocomplete: "new-password" %><p class="field-hint">パスワードのないネットワークは空欄。</p></div>
+      </div>
+      <div class="field checkbox"><%= f.check_box :wifi_hidden %><%= f.label :wifi_hidden, "SSID を隠しているネットワーク" %></div>
+      <% if @device_profiles.any? %>
+        <div class="field"><%= f.label :device_profile_id, "端末の一括設定" %><%= f.collection_select :device_profile_id, @device_profiles, :id, :name, { include_blank: "選んでください" } %>
+          <p class="field-hint">VPN などのほかの設定は、登録したあとに「端末の一括設定」から届きます。</p></div>
+      <% end %>
+    </fieldset>
+
+    <fieldset class="form-section">
+      <legend>IPの設定</legend>
+      <div class="field">
+        <div class="radio-group">
+          <%= f.radio_button :ip_method, "auto" %><%= f.label :ip_method_auto, "自動（DHCP）" %>
+          <%= f.radio_button :ip_method, "manual" %><%= f.label :ip_method_manual, "固定（端末ごとのIPアドレスは上の表に入力）" %>
+        </div>
+      </div>
+      <div class="field">
+        <span class="field-label">固定にする接続</span>
+        <div class="radio-group">
+          <%= f.radio_button :ip_interface, "ethernet" %><%= f.label :ip_interface_ethernet, "有線 LAN" %>
+          <%= f.radio_button :ip_interface, "wifi" %><%= f.label :ip_interface_wifi, "Wi-Fi" %>
+        </div>
+      </div>
+      <div class="field-pair">
+        <div class="field"><%= f.label :ip_prefix, "プレフィックス長" %><%= f.number_field :ip_prefix, min: 1, max: 32 %><p class="field-hint">255.255.255.0 なら 24。</p></div>
+        <div class="field"><%= f.label :ip_gateway, "デフォルトゲートウェイ" %><%= f.text_field :ip_gateway, placeholder: "例: 192.168.1.1", inputmode: "decimal" %></div>
+      </div>
+      <div class="field"><%= f.label :ip_dns, "DNS サーバー" %><%= f.text_field :ip_dns, placeholder: "例: 192.168.1.1 8.8.8.8", inputmode: "decimal" %><p class="field-hint">複数あるときは空白で区切ります。</p></div>
+    </fieldset>
+
+    <fieldset class="form-section">
+      <legend>接続先・有効期限</legend>
+      <div class="field"><%= f.label :server_url, "接続先の URL" %><%= f.url_field :server_url %><p class="field-hint">端末がつなぐ OnLiPos のサーバー。通常は変更しません。</p></div>
+      <div class="field"><%= f.label :expires_in_days, "有効期限" %><%= f.select :expires_in_days, PosToken::ENROLLMENT_TTL_DAYS.map { |d| [ "#{d}日", d ] } %></div>
+    </fieldset>
+    <% if can_write? %>
+      <div class="actions"><%= f.submit "ファイルを作ってダウンロード" %></div>
+    <% end %>
+  <% end %>
+</div>
+<% end %>
