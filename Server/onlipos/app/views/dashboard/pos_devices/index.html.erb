@@ -1,12 +1,13 @@
 <%# ダッシュボード: POS端末一覧（店舗ごとの端末と稼働状況、パスワードの再設定・停止・削除） %>
 <%= page_header "POS端末", lead: "レジとして使うタブレットやパソコンの一覧です。端末をなくしたときは「停止」を押すと、すぐに使えなくなります。" do %>
-  <% if can_write? && @stores.any? %><%= link_to new_dashboard_pos_device_path, class: "btn btn-primary" do %><%= icon(:plus, size: 18) %>POS端末を追加<% end %><% end %>
+  <% if can_write? && @stores.any? %><%= link_to "ゼロタッチ設定ファイル", new_dashboard_provision_file_path, class: "btn btn-secondary" %><%= link_to new_dashboard_pos_device_path, class: "btn btn-primary" do %><%= icon(:plus, size: 18) %>POS端末を追加<% end %><% end %>
 <% end %>
 <%= help_note("端末アプリにログインするには？") do %>
   <ol>
     <li>端末アプリの「初期設定」で、企業ID「<strong><%= current_account.login_name %></strong>」と、下の表の店舗ID・端末IDを入力します。</li>
     <li>端末を登録したときに表示された6桁のパスワードを入力します（2週間有効。わからないときは「パスワード再設定」）。</li>
   </ol>
+  <p>OnLiPosOS の端末は、「ゼロタッチ設定ファイル」を USB メモリに置くと、入力せずに登録できます。</p>
 <% end %>
 <% if @stores.none? %>
   <%= empty_message("先に店舗を登録してください。", action: (link_to("店舗を登録する", new_dashboard_store_path, class: "btn btn-primary") if can_write?)) %>
@@ -18,11 +19,12 @@
           status = if pos.disabled? then badge("停止中", :danger)
                    elsif pos.last_used_at && pos.last_used_at > 1.hour.ago then badge("稼働中")
                    else badge("休止中", false) end
-          login = case pos.password_status
+          login = if pos.enrollment_pending? && !pos.disabled? then safe_join([ badge("設定ファイル待ち", :warning), tag.small("期限 #{datetime(pos.enrollment_expires_at)}") ], tag.br)
+                  else case pos.password_status
                   when :authenticated then badge("ログイン済み")
                   when :disabled then pos.disabled_reason.presence || "-"
                   when :pending then safe_join([ badge("ログイン待ち", :warning), (tag.small("期限 #{datetime(pos.password_expires_at)}") if pos.password_expires_at) ].compact, tag.br)
-                  else safe_join([ badge("パスワード期限切れ", :danger), tag.small("再設定してください") ], tag.br) end
+                  else safe_join([ badge("パスワード期限切れ", :danger), tag.small("再設定してください") ], tag.br) end end
           actions = can_write? ? row_actions(
             button_to("パスワード再設定", dashboard_pos_device_update_password_path(pos), method: :patch, class: "btn btn-sm btn-secondary", form: { data: { turbo_confirm: "「#{pos.name}」のパスワードを再設定しますか？\n新しいパスワードが画面に表示され、端末は再ログインが必要になります。" } }),
             pos.disabled? ? button_to("停止を解除", enable_dashboard_pos_device_path(pos), method: :patch, class: "btn btn-sm btn-secondary", form: { data: { turbo_confirm: "「#{pos.name}」の停止を解除しますか？" } })

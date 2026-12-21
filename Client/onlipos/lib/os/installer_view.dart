@@ -1,6 +1,10 @@
 /// OnLiPosOS のインストール画面（USB 起動の「Install OnLiPosOS」）。指だけで操作できる。
 ///
 /// ようこそ → ディスクを選ぶ → 確認 → 書き込み → 回復キー（TPM で暗号化したとき）→ 再起動
+///
+/// USB メモリにゼロタッチ設定ファイル（インストール）があるときは、（複数台のファイルなら端末IDを入力して）
+/// 入れるディスクを確かめるだけの画面にする。設定ファイルはインストールした OS に渡し、最初の起動で
+/// ネットワークの設定と端末の登録を自動で行う。
 library;
 
 import 'dart:async';
@@ -8,14 +12,28 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:onlipos/os/installer.dart';
 import 'package:onlipos/os/onliposos.dart';
+import 'package:onlipos/os/ztp/provision_file.dart';
+import 'package:onlipos/os/ztp/provision_view.dart';
 import 'package:onlipos/ui/app_header.dart';
 import 'package:onlipos/ui/app_theme.dart';
 import 'package:onlipos/ui/common.dart';
 
-enum _Stage { welcome, disks, writing, recovery, done, failed }
+enum _Stage {
+  welcome,
+  ztpTerminal,
+  ztpConfirm,
+  disks,
+  writing,
+  recovery,
+  done,
+  failed,
+}
 
 class InstallerPage extends StatefulWidget {
-  const InstallerPage({super.key});
+  const InstallerPage({super.key, this.provision});
+
+  /// ゼロタッチ設定ファイル（os.mode が install のもの）
+  final ProvisionFile? provision;
 
   @override
   State<InstallerPage> createState() => _InstallerPageState();
@@ -34,11 +52,43 @@ class _InstallerPageState extends State<InstallerPage> {
   bool _recoveryNoted = false;
   String? _error;
 
+  /// ゼロタッチ: 設定する端末
+  ProvisionTerminal? _terminal;
+
   InstallerBackend get _backend => InstallerBackend.instance;
 
-  Future<void> _loadDisks() async {
+  ProvisionFile? get _provision => widget.provision;
+
+  @override
+  void initState() {
+    super.initState();
+    final provision = _provision;
+    if (provision != null) {
+      if (provision.needsTerminalId) {
+        _stage = _Stage.ztpTerminal;
+      } else {
+        _terminal = provision.terminals.single;
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _loadDisks(stage: _Stage.ztpConfirm),
+        );
+      }
+    }
+  }
+
+  /// 最初の画面（ゼロタッチではディスクの確認）
+  void _restart() {
+    if (_provision != null && _terminal != null) {
+      _loadDisks(stage: _Stage.ztpConfirm);
+    } else if (_provision != null) {
+      setState(() => _stage = _Stage.ztpTerminal);
+    } else {
+      _loadDisks();
+    }
+  }
+
+  Future<void> _loadDisks({_Stage stage = _Stage.disks}) async {
     setState(() {
-      _stage = _Stage.disks;
+      _stage = stage;
       _info = null;
       _loadError = null;
       _selected.clear();
@@ -56,21 +106,24 @@ class _InstallerPageState extends State<InstallerPage> {
     }
   }
 
-  Future<void> _install() async {
+  Future<void> _install({bool quick = false}) async {
     if (!_ready) return;
     final disks = List<InstallDisk>.of(_selected);
-    final ok = await confirm(
-      context,
-      title: disks.length == 2
-          ? '2台のディスクの中身をすべて消して書き込みますか？'
-          : 'ディスクの中身をすべて消して書き込みますか？',
-      message:
-          '${disks.map((d) => '・${d.kindLabel} ${d.sizeLabel}  ${d.model}（${d.path}）\n'
-              '　いまの中身: ${d.contentsLabel}').join('\n')}\n\n'
-          'Windows などのほかの OS や、保存してあるファイルはすべて消え、元に戻せません。',
-      okLabel: '消して書き込む',
-      danger: true,
-    );
+    // ゼロタッチの確認画面からは、何か入っているディスクのときだけもう一度確かめる
+    final ok =
+        quick && disks.every((d) => d.isEmpty) ||
+        await confirm(
+          context,
+          title: disks.length == 2
+              ? '2台のディスクの中身をすべて消して書き込みますか？'
+              : 'ディスクの中身をすべて消して書き込みますか？',
+          message:
+              '${disks.map((d) => '・${d.kindLabel} ${d.sizeLabel}  ${d.model}（${d.path}）\n'
+                  '　いまの中身: ${d.contentsLabel}').join('\n')}\n\n'
+              'Windows などのほかの OS や、保存してあるファイルはすべて消え、元に戻せません。',
+          okLabel: '消して書き込む',
+          danger: true,
+        );
     if (!ok || !mounted) return;
     setState(() {
       _stage = _Stage.writing;
@@ -79,7 +132,14 @@ class _InstallerPageState extends State<InstallerPage> {
       _error = null;
     });
     try {
-      await for (final event in _backend.run([for (final d in disks) d.path])) {
+      final provision = _provision;
+      final terminal = _terminal;
+      await for (final event in _backend.run(
+        [for (final d in disks) d.path],
+        provision: provision != null && terminal != null
+            ? provision.forTerminal(terminal)
+            : null,
+      )) {
         if (!mounted) return;
         switch (event) {
           case InstallStep():
@@ -124,6 +184,8 @@ class _InstallerPageState extends State<InstallerPage> {
           'OnLiPosOS のインストール',
           subtitle: switch (_stage) {
             _Stage.welcome => 'この PC をレジ専用の端末にします',
+            _Stage.ztpTerminal => 'ゼロタッチ設定ファイルでインストールします',
+            _Stage.ztpConfirm => 'ゼロタッチ設定ファイルでインストールします',
             _Stage.disks => '1. 書き込むディスクを選ぶ',
             _Stage.writing => '2. 書き込んでいます。電源を切らないでください',
             _Stage.recovery => '3. 回復キーを控える',
@@ -139,6 +201,21 @@ class _InstallerPageState extends State<InstallerPage> {
               constraints: const BoxConstraints(maxWidth: 720),
               child: switch (_stage) {
                 _Stage.welcome => _welcome(),
+                _Stage.ztpTerminal => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ProvisionTerminalPrompt(
+                      file: _provision!,
+                      onSelected: (t) {
+                        _terminal = t;
+                        _loadDisks(stage: _Stage.ztpConfirm);
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    _powerButtons(),
+                  ],
+                ),
+                _Stage.ztpConfirm => _ztpConfirm(),
                 _Stage.disks => _disks(),
                 _Stage.writing => _writing(),
                 _Stage.recovery => _recovery(),
@@ -316,10 +393,114 @@ class _InstallerPageState extends State<InstallerPage> {
         SizedBox(
           height: 56,
           child: OutlinedButton(
-            onPressed: () => setState(() => _stage = _Stage.welcome),
+            onPressed: _provision != null
+                ? _restart
+                : () => setState(() => _stage = _Stage.welcome),
             child: const Text('戻る'),
           ),
         ),
+      ],
+    );
+  }
+
+  /// ゼロタッチ: 入れるディスクを確かめるだけの画面（ディスクが複数あれば選ぶ）
+  Widget _ztpConfirm() {
+    final info = _info;
+    final provision = _provision!;
+    final terminal = _terminal!;
+    if (_loadError != null || info == null || info.disks.isEmpty) {
+      // 読み込み中・読めない・ディスクがないときは、ふつうの画面と同じ案内
+      return _disks();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${terminal.name.isEmpty ? terminal.id : terminal.name}（端末ID: ${terminal.id}）',
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                [
+                  if (provision.storeName.isNotEmpty) provision.storeName,
+                  if (provision.network.wifiSsid != null)
+                    'Wi-Fi: ${provision.network.wifiSsid}',
+                  if (provision.network.ipv4.manual) 'IP: ${terminal.address}',
+                ].join('　'),
+                style: const TextStyle(color: AppColors.secondary),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'インストールしたあとの最初の起動で、ネットワークの設定と端末の登録を自動で行います。',
+                style: TextStyle(height: 1.5),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          info.disks.length == 1
+              ? 'このディスクにインストールしてよいですか？'
+              : 'インストールするディスクを選んでください',
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 12),
+        for (final disk in info.disks)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _diskCard(disk),
+          ),
+        _notice(
+          info.tpm
+              ? 'ディスクは暗号化し、TPM で自動で開きます。このあと表示する回復キーを控えてください。'
+              : 'TPM が見つからないため、ディスクを暗号化せずに入れます。',
+          warning: !info.tpm,
+        ),
+        const SizedBox(height: 20),
+        _bigButton(
+          _selected.isNotEmpty && !_selected.first.isEmpty
+              ? '中身を消してインストールする'
+              : 'インストールする',
+          _ready ? () => _install(quick: true) : null,
+          icon: Icons.download,
+          danger: true,
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            if (provision.needsTerminalId) ...[
+              Expanded(
+                child: SizedBox(
+                  height: 56,
+                  child: OutlinedButton(
+                    onPressed: () =>
+                        setState(() => _stage = _Stage.ztpTerminal),
+                    child: const Text('端末IDを入れ直す'),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+            ],
+            Expanded(
+              child: SizedBox(
+                height: 56,
+                child: OutlinedButton(
+                  onPressed: _loadDisks,
+                  child: const Text('詳しく設定する（ミラーなど）'),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _powerButtons(),
       ],
     );
   }
@@ -552,10 +733,12 @@ class _InstallerPageState extends State<InstallerPage> {
         style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
       ),
       const SizedBox(height: 12),
-      const Text(
-        'USB メモリを抜いてから再起動してください。再起動すると OnLiPos が立ち上がります。',
+      Text(
+        _provision != null
+            ? 'USB メモリを抜いてから再起動してください。再起動すると、ネットワークの設定と端末の登録が自動で始まります。'
+            : 'USB メモリを抜いてから再起動してください。再起動すると OnLiPos が立ち上がります。',
         textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 16, height: 1.6),
+        style: const TextStyle(fontSize: 16, height: 1.6),
       ),
       const SizedBox(height: 24),
       _bigButton('再起動する', () => _power(reboot: true), icon: Icons.restart_alt),
@@ -579,7 +762,7 @@ class _InstallerPageState extends State<InstallerPage> {
         title: 'インストールできませんでした',
         message: '${_error ?? ''}\n\n詳しい記録: /var/log/onliposos-install.log',
       ),
-      _bigButton('最初からやり直す', _loadDisks, icon: Icons.refresh),
+      _bigButton('最初からやり直す', _restart, icon: Icons.refresh),
       const SizedBox(height: 16),
       _powerButtons(),
     ],

@@ -192,7 +192,7 @@ jobs:
       - name: Install QEMU
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools socat xorriso python3-pil
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools socat xorriso mtools fdisk python3-pil
 
       - name: Boot, install and boot from disk
         run: OS/test/qemu-test.sh out/onliposos-*-amd64.iso screenshots
@@ -222,7 +222,7 @@ jobs:
       - name: Install QEMU
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-arm qemu-utils qemu-efi-aarch64 swtpm swtpm-tools socat xorriso python3-pil
+          sudo apt-get install -y qemu-system-arm qemu-utils qemu-efi-aarch64 swtpm swtpm-tools socat xorriso mtools fdisk python3-pil
 
       - name: Boot, install and boot from disk
         run: ARCH=arm64 OS/test/qemu-test.sh out/onliposos-*-arm64.iso screenshots

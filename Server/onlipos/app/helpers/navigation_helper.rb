@@ -43,6 +43,7 @@ module NavigationHelper
       nav_group(:stores, "店舗・スタッフ", :store, [
         nav("店舗", dashboard_stores_path, "stores", keywords: "住所 店舗別価格"),
         nav("POS端末", dashboard_pos_devices_path, "pos_devices", keywords: "レジ パスワード 停止"),
+        (nav("ゼロタッチ設定ファイル", new_dashboard_provision_file_path, "provision_files", keywords: "OnLiPosOS USB 自動 登録 インストール プロビジョニング") if role_at_least?(:manager)),
         nav("端末の一括設定", dashboard_device_profiles_path, "device_profiles", keywords: "Wi-Fi 802.1X VPN WireGuard 客用表示 OnLiPosOS"),
         nav("端末の初期設定", dashboard_provisionings_path, "provisionings", keywords: "プロビジョニング プリンター"),
         nav("従業員", dashboard_employees_path, "employees", keywords: "スタッフ 権限 PIN"),

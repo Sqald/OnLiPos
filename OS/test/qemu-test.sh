@@ -9,8 +9,12 @@
 #  4. mirror  : 2台のディスクへミラーで入れる → 両方つないで起動 → 1台目を外して残りの1台だけで起動
 #  5. persist : 4GB の USB メモリに書いた ISO を「save to USB」で起動（保存用の領域を作って再起動）
 #               → もう一度起動して保存ありで動くか、BIOS（レガシー）でも起動できるか
+#  6. ztp     : USB の ONLIPOS-CFG にゼロタッチ設定ファイル（インストール）を置くと、起動メニューが自分で選び、
+#               設定ファイルごとインストールする → 入れたディスクから起動すると Client が登録を始める
+#               （つなぐ先のサーバーはないので、つなげない画面まで）
+#  7. ztp-persist: 設定ファイル（USB に保存）で、保存用の領域を作って再起動 → 保存ありで Client が登録を始める
 #
-# 必要なもの: qemu-system-x86（arm64 は qemu-system-arm, qemu-efi-aarch64）, ovmf, swtpm, socat, xorriso, python3-pil
+# 必要なもの: qemu-system-x86（arm64 は qemu-system-arm, qemu-efi-aarch64）, ovmf, swtpm, socat, xorriso, mtools, fdisk, python3-pil
 set -euo pipefail
 iso=$(realpath "$1")
 out=$(realpath -m "$2")
@@ -34,13 +38,14 @@ else
   [ -f "$code" ] || { code=/usr/share/OVMF/OVMF_CODE.fd; vars_src=/usr/share/OVMF/OVMF_VARS.fd; }
 fi
 cp "$vars_src" "$work/vars.fd"
-for d in disk m1 m2; do qemu-img create -f qcow2 "$work/$d.qcow2" 32G >/dev/null; done
+for d in disk m1 m2 z; do qemu-img create -f qcow2 "$work/$d.qcow2" 32G >/dev/null; done
 
 # TPM（swtpm）は QEMU が終わると一緒に終わるので、起動のたびに立ち上げる（中身は同じ場所に残る）
-mkdir -p "$work/tpm"
+tpmdir=$work/tpm
+mkdir -p "$tpmdir"
 start_tpm() {
   rm -f "$work/tpm.sock"
-  swtpm socket --tpm2 --tpmstate dir="$work/tpm" --ctrl type=unixio,path="$work/tpm.sock" --daemon
+  swtpm socket --tpm2 --tpmstate dir="$tpmdir" --ctrl type=unixio,path="$work/tpm.sock" --daemon
   for _ in $(seq 1 20); do [ -S "$work/tpm.sock" ] && return; sleep 0.2; done
   echo "swtpm を起動できません" >&2; exit 1
 }
@@ -224,5 +229,72 @@ if [ "$ARCH" = amd64 ]; then
     || { echo "BIOS で起動できませんでした（persist-bios-serial.log を確認）" >&2; exit 1; }
   common=("${saved[@]}")
 fi
+
+# ゼロタッチ設定ファイルを置いた USB メモリ（4GB）を作る。起動メニューは既定のまま（ファイルを見つけて自分で選ぶ）。
+# 記録をシリアルに出す引数だけを足す
+ztp_usb() {  # ztp_usb <os.mode> <シリアルに出す追加の引数>
+  local extra=$2
+  sed -e "s#onliposos.mode=ztp#onliposos.mode=ztp $extra console=tty0 console=$serial systemd.journald.forward_to_console=1#" \
+      -e "s#onliposos.persist=1#onliposos.persist=1 console=tty0 console=$serial systemd.journald.forward_to_console=1#" \
+      "$work/grub.orig.cfg" >"$work/grub.cfg"
+  grep -q "onliposos.mode=ztp .*console=$serial" "$work/grub.cfg" \
+    || { echo "起動メニューにゼロタッチの項目がありません" >&2; exit 1; }
+  rm -f "$work/usb.img"
+  xorriso -indev "$iso" -outdev "$work/usb.img" -boot_image any replay \
+    -map "$work/grub.cfg" /boot/grub/grub.cfg >/dev/null 2>&1
+  truncate -s 4G "$work/usb.img"
+  # 3つ目の領域（ONLIPOS-CFG、FAT）に置く
+  local start
+  start=$(sfdisk -J "$work/usb.img" | python3 -c 'import json,sys; p=json.load(sys.stdin)["partitiontable"]["partitions"]; print(p[2]["start"])')
+  [ -n "$start" ] || { echo "ONLIPOS-CFG の領域が見つかりません" >&2; exit 1; }
+  mlabel -i "$work/usb.img@@$((start * 512))" -s :: | grep -q ONLIPOS-CFG \
+    || { echo "3つ目の領域が ONLIPOS-CFG ではありません" >&2; exit 1; }
+  mdir -i "$work/usb.img@@$((start * 512))" ::/README.txt >/dev/null || { echo "ONLIPOS-CFG に README.txt がありません" >&2; exit 1; }
+  cat >"$work/onlipos-provision.json" <<JSON
+{"format":"onlipos-provision","version":1,"server":"http://10.0.2.2:9","account":"ci","store":{"id":"store1","name":"試験店"},
+ "os":{"mode":"$1"},"network":{"wifi":null,"eap":null,"wired_8021x":false,"ipv4":{"interface":"ethernet","method":"auto"}},
+ "terminals":[{"id":"pos1","name":"レジ1","code":"ci-code"}]}
+JSON
+  mcopy -i "$work/usb.img@@$((start * 512))" "$work/onlipos-provision.json" ::/onlipos-provision.json
+}
+
+echo "== 6. ztp"
+cp "$vars_src" "$work/vars.fd"
+# 前の段の起動で TPM が DA lockout（認証の失敗が多いと止まる）になっていることがあるので、新しい TPM にする
+tpmdir=$work/tpm-ztp
+mkdir -p "$tpmdir"
+ztp_usb install "onliposos.autoinstall=/dev/vda"
+rm -f "$work/mon.sock"
+start_tpm
+"$qemu" "${common[@]}" -monitor unix:"$work/mon.sock",server,nowait -serial file:"$out/ztp-install-serial.log" \
+  "${usb[@]}" $(drive z) &
+pid=$!
+for i in $(seq 1 $((120 * scale))); do
+  sleep 10
+  kill -0 $pid 2>/dev/null || break
+  [ $((i % 6)) -eq 1 ] && shot "ztp-install-$((i * 10))s"
+done
+if kill -0 $pid 2>/dev/null; then
+  shot ztp-install-timeout; echo quit | socat - UNIX-CONNECT:"$work/mon.sock" >/dev/null || true
+  echo "ztp: インストールが終わりませんでした" >&2; exit 1
+fi
+wait $pid || true
+for want in "ゼロタッチ設定ファイルを読みました" "ゼロタッチの起動: install" "OnLiPosOS のモード: install" "ゼロタッチ設定ファイルを入れました" "インストールが終わりました"; do
+  grep -q "$want" "$out/ztp-install-serial.log" || { echo "ztp: 「$want」がありません（ztp-install-serial.log を確認）" >&2; exit 1; }
+done
+cp "$vars_src" "$work/vars.fd"
+run ztp-disk 20 90 150 -- $(drive z)
+check_client ztp-disk-150s.png
+grep -q "OnLiPos ゼロタッチ: 端末の登録を始めます（pos1）" "$out/ztp-disk-serial.log" \
+  || { echo "ztp: 入れたディスクで Client が設定ファイルを読みませんでした（ztp-disk-serial.log を確認）" >&2; exit 1; }
+
+echo "== 7. ztp-persist"
+cp "$vars_src" "$work/vars.fd"
+ztp_usb persistent ""
+run ztp-persist 30 120 200 300 -- "${usb[@]}"
+for want in "ゼロタッチの起動: persistent" "保存用の領域を作りました" "OnLiPosOS のモード: persistent" "OnLiPos ゼロタッチ: 端末の登録を始めます（pos1）"; do
+  grep -q "$want" "$out/ztp-persist-serial.log" || { echo "ztp-persist: 「$want」がありません（ztp-persist-serial.log を確認）" >&2; exit 1; }
+done
+check_client ztp-persist-300s.png
 
 ls -la "$out"

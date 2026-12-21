@@ -78,6 +78,32 @@ class PosToken < ApplicationRecord
     password_expires_at.present? && password_expires_at <= Time.current
   end
 
+  # ゼロタッチ設定ファイルの登録コードの有効期限（ダッシュボードで選べる日数）
+  ENROLLMENT_TTL_DAYS = [ 1, 3, 7, 14, 30 ].freeze
+
+  def self.find_by_enrollment_code(code)
+    return if code.blank? || code.to_s.length > 100
+
+    find_by(enrollment_code_digest: digest_token(code))
+  end
+
+  # 使い捨ての登録コードを作って保存し、平文を返す（前に作ったコードは使えなくなる）
+  def issue_enrollment_code!(ttl)
+    code = SecureRandom.base58(32)
+    update_columns(enrollment_code_digest: self.class.digest_token(code), enrollment_expires_at: ttl.from_now, updated_at: Time.current)
+    code
+  end
+
+  def enrollment_pending? = enrollment_code_digest.present? && enrollment_expires_at&.future?
+
+  # 登録コードで端末を登録する。新しいトークンを発行し、コードと初期パスワードを消す（以前のトークンは使えなくなる）
+  def enroll!
+    regenerate_token
+    update_columns(enrollment_code_digest: nil, enrollment_expires_at: nil, password_digest: nil,
+                   password_expires_at: nil, last_used_at: Time.current)
+    token
+  end
+
   # 端末の認証状態: :disabled（停止中）/ :authenticated（認証済み）/ :pending（パスワード有効・未認証）/ :expired（期限切れ）
   def password_status
     return :disabled if disabled?

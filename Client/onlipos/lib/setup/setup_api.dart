@@ -37,6 +37,27 @@ class SetupApi {
         )
         .timeout(PosApiClient.defaultTimeout);
 
+    return _saveLogin(response, baseUrl);
+  }
+
+  /// ゼロタッチ設定ファイルの使い捨ての登録コードで端末を登録する。返し方は [posLogin] と同じ
+  Future<String?> enroll({required String url, required String code}) async {
+    final baseUrl = PosApiClient.normalizeBaseUrl(url.trim());
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/api/v1/pos_devices/enroll'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
+          body: jsonEncode({'code': code}),
+        )
+        .timeout(PosApiClient.defaultTimeout);
+    return _saveLogin(response, baseUrl);
+  }
+
+  /// 登録の応答を読み、成功なら認証トークン・店舗情報を保存して null を返す
+  Future<String?> _saveLogin(http.Response response, String baseUrl) async {
     final Map<String, dynamic> body;
     try {
       body = jsonDecode(response.body) as Map<String, dynamic>;

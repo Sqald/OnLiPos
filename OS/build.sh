@@ -96,6 +96,10 @@ if [ "$ARCH" = amd64 ]; then
     all_video gfxterm gfxmenu png font
 fi
 
+# 領域の種類（GPT）: 1 = ISO 本体は「Linux のファイルシステム」（Windows はドライブにしない。
+# 「Microsoft basic data」だと Windows が読めない領域として出し、フォーマットを勧めてしまう）、2 = EFI（Windows は出さない）、
+# 3 = ONLIPOS-CFG は「Microsoft basic data」（Windows・Mac でドライブとして開ける）
+
 # UEFI: Secure Boot のまま起動できるよう、Debian の署名つき shim と GRUB を使う
 EFI_IMG="$WORK/efi.img"
 # 調べるための起動で記録を書き出せるよう、少し余裕を持たせる
@@ -111,6 +115,13 @@ else
   [ ! -f /usr/lib/shim/mmaa64.efi.signed ] || mcopy -i "$EFI_IMG" /usr/lib/shim/mmaa64.efi.signed ::/EFI/BOOT/mmaa64.efi
   mcopy -i "$EFI_IMG" /usr/lib/grub/arm64-efi-signed/gcdaa64.efi.signed ::/EFI/BOOT/grubaa64.efi
 fi
+
+# ゼロタッチ設定ファイル（onlipos-provision.json）を置く領域。USB メモリに書くと Windows・Mac・Linux のどれでも
+# 「ONLIPOS-CFG」というドライブとして開ける（FAT）。中身は起動時に onliposos-provision が読む
+CFG_IMG="$WORK/cfg.img"
+mkfs.vfat -n ONLIPOS-CFG -C "$CFG_IMG" 16384 >/dev/null
+sed 's/$/\r/' "$HERE/cfg/README.txt" >"$WORK/README.txt"
+mcopy -i "$CFG_IMG" "$WORK/README.txt" ::/README.txt
 endstep
 
 step "ISO を作る"
@@ -124,7 +135,8 @@ if [ "$ARCH" = amd64 ]; then
     --mbr-force-bootable \
     -append_partition 2 28732ac11ff8d211ba4b00a0c93ec93b "$EFI_IMG" \
     -appended_part_as_gpt \
-    -iso_mbr_part_type a2a0d0ebe5b9334487c068b6b72699c7 \
+    -append_partition 3 a2a0d0ebe5b9334487c068b6b72699c7 "$CFG_IMG" \
+    -iso_mbr_part_type af3dc60f838472478e793d69d8477de4 \
     -c boot/grub/boot.cat \
     -b boot/grub/i386-pc/eltorito.img -no-emul-boot -boot-load-size 4 -boot-info-table --grub2-boot-info \
     -eltorito-alt-boot -e '--interval:appended_partition_2:::' -no-emul-boot \
@@ -139,7 +151,8 @@ else
     -partition_offset 16 \
     -append_partition 2 28732ac11ff8d211ba4b00a0c93ec93b "$EFI_IMG" \
     -appended_part_as_gpt \
-    -iso_mbr_part_type a2a0d0ebe5b9334487c068b6b72699c7 \
+    -append_partition 3 a2a0d0ebe5b9334487c068b6b72699c7 "$CFG_IMG" \
+    -iso_mbr_part_type af3dc60f838472478e793d69d8477de4 \
     -c boot/grub/boot.cat \
     -e '--interval:appended_partition_2:::' -no-emul-boot \
     "$ISO"

@@ -15,7 +15,8 @@ usb_efi() {
   [ -n "$src" ] || return 1
   disk=$(lsblk -no PKNAME "$src" 2>/dev/null | head -n1)
   disk=${disk:+/dev/$disk}; disk=${disk:-$src}
-  lsblk -lnpo NAME,FSTYPE "$disk" | awk '$2 == "vfat" { print $1; exit }'
+  # EFI の領域（ラベル ONLIPOS-LOG）。設定ファイルの領域（ONLIPOS-CFG）も FAT なので、ラベルで選ぶ
+  lsblk -lnpo NAME,FSTYPE,LABEL "$disk" | awk '$2 == "vfat" && $3 == "ONLIPOS-LOG" { print $1; exit }'
 }
 
 write_log() {  # write_log <ファイル名の後ろにつける文字>

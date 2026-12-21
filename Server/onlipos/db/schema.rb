@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_04_000009) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_21_000001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -458,7 +458,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_04_000009) do
     t.string "device_profile_version"
     t.datetime "device_profile_applied_at"
     t.string "device_profile_error"
+    t.string "enrollment_code_digest"
+    t.datetime "enrollment_expires_at"
     t.index ["device_profile_id"], name: "index_pos_tokens_on_device_profile_id"
+    t.index ["enrollment_code_digest"], name: "index_pos_tokens_on_enrollment_code_digest", unique: true
     t.index ["provisioning_id"], name: "index_pos_tokens_on_provisioning_id"
     t.index ["store_id"], name: "index_pos_tokens_on_store_id"
     t.index ["token_digest"], name: "index_pos_tokens_on_token_digest", unique: true
