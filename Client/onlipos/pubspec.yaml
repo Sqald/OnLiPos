@@ -30,20 +30,20 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  material_ui: ^1.11.1
+  material_ui: ^1.14.0
 
-  http: ^1.6.0
+  http: ^1.7.0
   flutter_secure_storage: ^11.2.0
-  window_manager: ^0.7.1
-  screen_retriever: ^0.2.2
-  sqflite: ^2.4.6
-  sqflite_common_ffi: ^2.4.7
+  window_manager: ^0.7.2
+  screen_retriever: ^0.4.2
+  sqflite: ^2.4.8
+  sqflite_common_ffi: ^2.4.8
   path: ^1.9.1
-  path_provider: ^2.1.5
+  path_provider: ^2.1.7
   charset_converter: ^2.5.1
-  mobile_scanner: ^7.5.0
-  printing: ^5.15.1
-  pdf: ^3.13.1
+  mobile_scanner: ^7.5.1
+  printing: ^6.0.0
+  pdf: ^3.14.0
   barcode: ^2.2.8
   cryptography: ^2.7.0
   sqlite3_flutter_libs: ^0.6.0+eol
